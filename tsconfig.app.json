@@ -23,5 +23,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src3", "src/components/basic/Button.tsx", "src/components/basic/CheckBoxSlim.tsx"]
+  "include": ["src"]
 }

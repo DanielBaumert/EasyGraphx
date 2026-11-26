@@ -3,7 +3,7 @@ type ButtonProps = {
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
 };
 
-export default (props: ButtonProps) =>
+const Button = (props: ButtonProps) =>
   <button className="
             py-1 w-full rounded select-none
             border-2 border-gray-200 dark:border-gray-300
@@ -11,4 +11,6 @@ export default (props: ButtonProps) =>
             hover:bg-gradient-to-r hover:from-cyan-500 hover:to-blue-500 hover:text-white hover:shadow"
     onClick={props.onClick}>
     {props.title}
-  </button>
+  </button>;
+
+export default Button;

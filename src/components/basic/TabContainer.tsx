@@ -6,18 +6,20 @@ type TabContainerProps = {
   onToggleExpand: (state: boolean) => void;
 };
 
-export default (props: TabContainerProps) => {
-  return (
-    <div className={`relative flex flex-row gap-2 bg-white dark:bg-[#3e3e3e] rounded border-2 ${props.isExpanded
-        ? "border-sky-400"
-        : "border-red-400"
-      } p-2 shadow mr-1`}>
-      {props.children}
-      <div className="absolute flex flex-row top-1.5 right-1">
-        <div className={props.isExpanded ? 'group rotate-180' : 'group'} onClick={() => props.onToggleExpand(!props.isExpanded)}>
-          <IconDropDownArrow />
-        </div>
-      </div>
+const TabContainer = (props: TabContainerProps) => (
+  <div className={`relative flex flex-col bg-white dark:bg-[#3e3e3e] rounded border-2 ${props.isExpanded
+    ? "border-sky-400"
+    : "border-gray-300 dark:border-gray-500"
+    } p-2 pr-8 shadow mr-1`}>
+    {props.children}
+    <div className="absolute flex flex-row top-1.5 right-1">
+      <button type="button" title={props.isExpanded ? 'Collapse' : 'Expand'}
+        className={props.isExpanded ? 'group rotate-180 cursor-pointer' : 'group cursor-pointer'}
+        onClick={() => props.onToggleExpand(!props.isExpanded)}>
+        <IconDropDownArrow />
+      </button>
     </div>
-  );
-}
+  </div>
+);
+
+export default TabContainer;

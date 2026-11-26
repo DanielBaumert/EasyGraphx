@@ -1,100 +1,67 @@
-import { useEffect, useState } from "react";
-import { Button, ButtonDelete, CheckBox, IconDropDownArrow, Field, LabelSmall, UMLAccessModifiersContainer, TabContainer, UMLParameterContainer } from "..";
-import Show from "../controlflow/Show";
-import { UMLAccessModifiers, UMLMethode } from "../../api/Uml";
-
+import { useState } from "react";
+import { Button, CheckBox, Field, LabelSmall, TabContainer, UMLAccessModifiersContainer, UMLParameterContainer } from "..";
+import { createParameter, operationToString, type UMLOperation, type UMLParameter } from "../../api/Uml";
+import { isValidMultiplicity } from "../../api/Validation";
+import ItemActions from "./ItemActions";
 
 type UMLMethodContainerProps = {
-  index: number;
-  methode: UMLMethode;
-  update: (umlMethode: UMLMethode) => void;
+  operation: UMLOperation;
+  onChange: (patch: Partial<UMLOperation>) => void;
+  onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  defaultExpanded?: boolean;
 };
 
-export default (props: UMLMethodContainerProps) => {
+const UMLMethodContainer = (props: UMLMethodContainerProps) => {
+  const [isExpanded, setExpanded] = useState<boolean>(props.defaultExpanded ?? false);
+  const o = props.operation;
 
-  const [isExpanded, setExpanded] = useState<boolean>(true);
-  const [isMethodeNameNotEmpty, setMethodeNameNotEmpty] = useState<boolean>(false);
-
-  const [accessModifier, setAccessModifier] = useState<UMLAccessModifiers|undefined>(props.methode.accessModifier ?? undefined);
-  const [methodeName, setMethodeName] = useState<string>(props.methode.name);
-  const [isStatic, setIsStatic] = useState<boolean>(props.methode.isStatic ?? false);
-  const [returnType, setReturnType] = useState<string>(props.methode.returnType ?? "");
-  const [parameters, setParameters] = useState(props.methode.parameters ?? []);
-
-  useEffect(() => {
-    updateNode({ 
-      isStatic: isStatic,
-      accessModifier: accessModifier,
-      name: methodeName,
-      returnType: returnType,
-      parameters: parameters
-    });
-  }, [accessModifier, methodeName, isStatic, returnType, parameters]);
-
-  const updateNode = (newData: Partial<UMLMethode>) => {
-    const updatedMethode = { ...props.methode, ...newData };
-    props.update(updatedMethode);
-  }
-
-  useEffect(() => {
-    setMethodeNameNotEmpty(methodeName !== "");
-  }, [methodeName]);
+  const updateParam = (id: string, patch: Partial<UMLParameter>) =>
+    props.onChange({ parameters: o.parameters.map(p => (p.id === id ? { ...p, ...patch } : p)) });
 
   return (
-    <TabContainer isExpanded={isExpanded} onToggleExpand={state => setExpanded(state)} >
-      <Show when={isExpanded}>
+    <TabContainer isExpanded={isExpanded} onToggleExpand={setExpanded}>
+      {isExpanded ? (
         <div className="flex flex-col">
-          <Field
-            title="Name"
-            initValue={props.methode.name}
-            onInputChange={e => setMethodeName(e.currentTarget.value)} />
-          <CheckBox
-            id={`static-methode-${props.index}`}
-            title="Static"
-            initValue={isStatic}
-            onChanges={e => setIsStatic(e.currentTarget.checked)} />
-          <UMLAccessModifiersContainer
-            id={`methode-${props.index}`}
-            initValue={accessModifier}
-            onChange={(mod) => setAccessModifier(mod)} />
-          <LabelSmall title="Parameters" />
-          <div className="py-2">
-            <Button title='Add parameter'
-            // onclick={() => props.onPushParameter()} 
-            />
+          <Field title="Name" value={o.name} invalid={!o.name.trim()} onChange={name => props.onChange({ name })} />
+          <div className="grid grid-cols-2 gap-x-3">
+            <Field title="Return type" value={o.returnType} list="uml-types" onChange={returnType => props.onChange({ returnType })} />
+            <Field title="Return multiplicity" value={o.returnMultiplicity} list="uml-multiplicities"
+              invalid={!isValidMultiplicity(o.returnMultiplicity)} onChange={returnMultiplicity => props.onChange({ returnMultiplicity })} />
           </div>
-          <Show when={parameters.length !== 0}>
-            <div className="flex flex-col p-1 rounded border-2 border-sky-400 mb-2">
-              {parameters.map((param, index) => (
-                <UMLParameterContainer key={index} 
-                umlParameter={param} 
-                updateParameter={(updatedParam) =>
-                  setParameters(prev => {
-                    const newParams = [...prev];
-                    newParams[index] = updatedParam;
-                    return newParams;
-                  })
-                } />
+          <Field title="Properties (e.g. redefines x, ordered)" value={o.modifiers} onChange={modifiers => props.onChange({ modifiers })} />
+          <div className="grid grid-cols-3 mt-1">
+            <CheckBox title="Static" hint="Shown underlined" checked={!!o.isStatic} onChange={isStatic => props.onChange({ isStatic })} />
+            <CheckBox title="Abstract" hint="Shown in italics" checked={!!o.isAbstract} onChange={isAbstract => props.onChange({ isAbstract })} />
+            <CheckBox title="Query" hint="Adds {query}: no side effects" checked={!!o.isQuery} onChange={isQuery => props.onChange({ isQuery })} />
+          </div>
+          <UMLAccessModifiersContainer value={o.visibility} onChange={visibility => props.onChange({ visibility })} />
+          <LabelSmall title="Parameters" />
+          {o.parameters.length > 0 && (
+            <div className="flex flex-col gap-1 p-1 rounded border-2 border-sky-400 my-1">
+              {o.parameters.map(param => (
+                <UMLParameterContainer key={param.id}
+                  parameter={param}
+                  onChange={patch => updateParam(param.id, patch)}
+                  onDelete={() => props.onChange({ parameters: o.parameters.filter(p => p.id !== param.id) })} />
               ))}
             </div>
-          </Show>
-          <Field title="Return type"
-            initValue={props.methode.returnType}
-            onInputChange={e => setReturnType(e.currentTarget.value)} />
-          <ButtonDelete title="Delete" />
+          )}
+          <div className="py-1">
+            <Button title="Add parameter"
+              onClick={() => props.onChange({ parameters: [...o.parameters, createParameter({ name: `param${o.parameters.length + 1}` })] })} />
+          </div>
+          <ItemActions onDelete={props.onDelete} onMoveUp={props.onMoveUp} onMoveDown={props.onMoveDown} />
         </div>
-      </Show>
-      <Show when={!isExpanded}>
-        <label htmlFor={this}
-          className="text-sm text-gray-500 duration-300 scale-75 origin-[0]">
-          {isMethodeNameNotEmpty ? props.methode.name : "unnamed"}
-        </label>
-      </Show>
-      <div className="absolute flex flex-row top-1.5 right-1">
-        <div className={isExpanded ? 'group rotate-180' : 'group'} onClick={() => setExpanded(!isExpanded)}>
-          <IconDropDownArrow />
-        </div>
-      </div>
+      ) : (
+        <code className={`text-xs text-gray-700 dark:text-gray-200 cursor-pointer truncate ${o.isStatic ? 'underline' : ''} ${o.isAbstract ? 'italic' : ''}`}
+          onClick={() => setExpanded(true)}>
+          {o.name.trim() ? operationToString(o) : <span className="text-red-500">unnamed operation</span>}
+        </code>
+      )}
     </TabContainer>
-  )
-}
+  );
+};
+
+export default UMLMethodContainer;

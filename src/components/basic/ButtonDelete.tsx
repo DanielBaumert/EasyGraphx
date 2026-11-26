@@ -3,7 +3,7 @@ type ButtonDeleteProps = {
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
 };
 
-export default (props: ButtonDeleteProps) => (
+const ButtonDelete = (props: ButtonDeleteProps) => (
   <button
     className="py-1 w-full rounded select-none mb-1 border border-gray-200 text-sm font-medium text-gray-700 dark:text-white hover:bg-red-500 hover:text-white hover:shadow"
     onClick={props.onClick}
@@ -11,3 +11,5 @@ export default (props: ButtonDeleteProps) => (
     {props.title}
   </button>
 );
+
+export default ButtonDelete;

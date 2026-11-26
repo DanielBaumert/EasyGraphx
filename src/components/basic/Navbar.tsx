@@ -1,10 +1,10 @@
-import { Children } from "react";
-
 type NavbarProps = {
   children: React.ReactNode;
 };
 
-export default (props: NavbarProps) => 
+const Navbar = (props: NavbarProps) =>
   <div className='flex flex-row justify-between gap-1'>
     {props.children}
-  </div>
+  </div>;
+
+export default Navbar;

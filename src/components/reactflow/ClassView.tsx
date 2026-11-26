@@ -1,52 +1,86 @@
-import { Handle, Position } from "@xyflow/react";
-import { memo } from "react";
-import { UMLClass, UmlToString } from "../../api/Uml";
-import BreakText from "../basic/BreakText";
+import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { memo, type ReactNode } from 'react';
+import type { ClassNode } from '../../api/Storage';
+import {
+  attributeToString, classifierNameLine, constraintToString, classifierPropertyLine, classifierStereotypeLine, operationToString,
+} from '../../api/Uml';
 
-type UMLClassNodeProps = {
-  data: UMLClass;
-  isConnectable: boolean;
-};
+const SIDES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 
-function UMLClassNode({ data, isConnectable }: UMLClassNodeProps) {
-
+/** Four loose-mode handles; edges are drawn floating so the handle only starts the drag. */
+export function ConnectHandles() {
   return (
     <>
-      <Handle
-        type="target"
-        position={Position.Left}
-        onConnect={(params) => console.log('handle onConnect', params)}
-        isConnectable={isConnectable}
-      />
-      <div className="rounded bg-white border border-stone-400">
-        <div className="flex flex-col">
-          <code className="p-2 text-center">
-            <BreakText>
-              {UmlToString(data)}
-            </BreakText>
-          </code>
-          <hr />
-          <div className="flex flex-col p-2">
-            {data.attributes.map((attribute, index) => {
-              return (attribute.isStatic &&
-                 <code key={index} className="italic">{UmlToString(attribute)}</code>)
-                 || <code key={index}>{UmlToString(attribute)}</code>
-            })}
-          </div>
-          <hr />
-          <div className="flex flex-col p-2">
-            {data.methods.map((method, index) => {
-              return <code key={index}>{UmlToString(method)}</code>;
-            })}
-          </div>
-        </div>
-      </div>
-      <Handle
-        type="source"
-        position={Position.Right}
-        isConnectable={isConnectable}
-      />
+      {SIDES.map(side => (
+        <Handle key={side} id={side} type="source" position={side} className="uml-handle" />
+      ))}
     </>
+  );
+}
+
+function Compartment({ children, empty }: { children: ReactNode; empty: boolean }) {
+  return (
+    <div className="flex flex-col border-t border-[var(--uml-line)] px-2 py-1 min-h-3">
+      {empty ? null : children}
+    </div>
+  );
+}
+
+function UMLClassNode({ data, selected }: NodeProps<ClassNode>) {
+  const stereotype = classifierStereotypeLine(data);
+  const props = classifierPropertyLine(data);
+  const isEnum = data.kind === 'enumeration';
+  const isInterface = data.kind === 'interface';
+  const isPrimitive = data.kind === 'primitiveType';
+
+  // UML allows suppressing compartments; empty ones are kept for classes (conventional look).
+  const showAttributes = !data.hideAttributes && (data.attributes.length > 0 || (!isEnum && !isInterface && !isPrimitive));
+  const showOperations = !data.hideOperations && (data.methods.length > 0 || (!isEnum && !isPrimitive));
+  const showLiterals = isEnum || data.literals.length > 0;
+
+  return (
+    <div className={`uml-node relative min-w-36 rounded-[3px] border bg-[var(--uml-node-bg)] text-[var(--uml-text)] font-mono text-xs leading-5
+      ${selected ? 'border-[var(--uml-accent)] ring-2 ring-[var(--uml-accent)]/40' : 'border-[var(--uml-line)]'}`}>
+      <ConnectHandles />
+      {data.templateParameters?.trim() && (
+        <div className="absolute -top-3 -right-4 border border-dashed border-[var(--uml-line)] bg-[var(--uml-node-bg)] px-1 leading-4 text-[11px] italic">
+          {data.templateParameters.trim()}
+        </div>
+      )}
+      <div className="flex flex-col items-center px-3 py-1.5 text-center">
+        {stereotype && <div className="text-[11px]">{stereotype}</div>}
+        <div className={`text-sm font-bold ${data.isAbstract ? 'italic' : ''}`}>{classifierNameLine(data) || ' '}</div>
+        {props && <div className="text-[11px]">{props}</div>}
+      </div>
+      {showLiterals && (
+        <Compartment empty={data.literals.length === 0}>
+          {data.literals.map(l => <div key={l.id}>{l.name}</div>)}
+        </Compartment>
+      )}
+      {showAttributes && (
+        <Compartment empty={data.attributes.length === 0}>
+          {data.attributes.map(a => (
+            <div key={a.id} className={`whitespace-nowrap ${a.isStatic ? 'underline' : ''}`}>{attributeToString(a)}</div>
+          ))}
+        </Compartment>
+      )}
+      {showOperations && (
+        <Compartment empty={data.methods.length === 0}>
+          {data.methods.map(m => (
+            <div key={m.id} className={`whitespace-nowrap ${m.isStatic ? 'underline' : ''} ${m.isAbstract ? 'italic' : ''}`}>
+              {operationToString(m)}
+            </div>
+          ))}
+        </Compartment>
+      )}
+      {(data.constraints?.length ?? 0) > 0 && (
+        // UML 2.5 allows additional named compartments; constraints go in one named "constraints".
+        <Compartment empty={false}>
+          <div className="text-center text-[10px] italic opacity-70">constraints</div>
+          {data.constraints!.map(c => <div key={c.id} className="whitespace-nowrap">{constraintToString(c)}</div>)}
+        </Compartment>
+      )}
+    </div>
   );
 }
 

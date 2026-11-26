@@ -1,9 +1,69 @@
 @import "tailwindcss";
 
+/* Dark mode follows the app's theme toggle (class on .uml-root), not the OS. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+.uml-root {
+    --uml-bg: #ffffff;
+    --uml-node-bg: #ffffff;
+    --uml-note-bg: #fffbe6;
+    --uml-package-bg: #f4f7fb;
+    --uml-line: #3f3f46;
+    --uml-text: #18181b;
+    --uml-accent: #0ea5e9;
+}
+
+.uml-root.dark {
+    --uml-bg: #141414;
+    --uml-node-bg: #262626;
+    --uml-note-bg: #3a3626;
+    --uml-package-bg: #1d232b;
+    --uml-line: #d4d4d8;
+    --uml-text: #f4f4f5;
+    --uml-accent: #38bdf8;
+}
+
+.uml-root .react-flow {
+    --xy-background-color: var(--uml-bg);
+}
+
+/* Connection handles: hidden until the node is hovered or a connection is being drawn. */
+.uml-root .react-flow__handle.uml-handle {
+    width: 9px;
+    height: 9px;
+    background: var(--uml-accent);
+    border: 2px solid var(--uml-bg);
+    opacity: 0;
+    transition: opacity 120ms;
+}
+.uml-root .react-flow__node:hover .react-flow__handle.uml-handle,
+.uml-root .react-flow__node.selected .react-flow__handle.uml-handle,
+.uml-root .react-flow__handle.uml-handle.connectingto {
+    opacity: 1;
+}
+
+/* Our nodes draw their own selection style. */
+.uml-root .react-flow__node-class,
+.uml-root .react-flow__node-note,
+.uml-root .react-flow__node-package {
+    border-radius: 3px;
+}
+
+.uml-root .react-flow__node-package {
+    padding: 0;
+}
+
+.ctx-item {
+    @apply rounded px-2.5 py-1 text-left text-gray-700 dark:text-gray-100 hover:bg-sky-500 hover:text-white cursor-pointer;
+}
+
+.react-flow__panel.react-flow__attribution {
+    display: none;
+}
+
 /* width */
 ::-webkit-scrollbar {
     width: .75rem;
-    margin-right: 500px;
 }
 
 /* Track */
@@ -15,15 +75,7 @@
 
 /* Handle */
 ::-webkit-scrollbar-thumb {
-    background: rgb(56 189 248 / var(--tw-border-opacity));
+    background: rgb(56 189 248);
     border-left: 0.25rem solid #ffffff;
     background-clip: padding-box;
-}
-
-.floating-edges .react-flow__handle {
-    opacity: 0;
-}
-
-.react-flow__panel.react-flow__attribution.bottom.right {
-    display: none;
 }

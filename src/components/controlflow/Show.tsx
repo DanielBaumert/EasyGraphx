@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import type { ReactNode } from "react";
 
 type ShowProps = {
   when: boolean;
@@ -6,6 +6,6 @@ type ShowProps = {
   fallback?: ReactNode;
 };
 
-export default (props: ShowProps) => {
-  return (props.when && <>{props.children}</>) || (props.fallback ?? null);
-};
+const Show = (props: ShowProps) => (props.when ? <>{props.children}</> : <>{props.fallback ?? null}</>);
+
+export default Show;

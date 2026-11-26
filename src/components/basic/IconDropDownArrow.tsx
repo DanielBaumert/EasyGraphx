@@ -1,4 +1,4 @@
-export default () => 
+const IconDropDownArrow = () => 
   <svg xmlns="http://www.w3.org/2000/svg"
     className="w-6 h-6 shrink-0 fill-gray-500 group-hover:fill-black dark:fill-gray-200 dark:group-hover:fill-white "
     viewBox="0 0 20 20"
@@ -8,3 +8,4 @@ export default () =>
     </path>
   </svg>;
 
+export default IconDropDownArrow;

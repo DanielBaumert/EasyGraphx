@@ -1,15 +1,21 @@
-type RadioProps = {
-  id: string,
-  title: string,
-  initValue: boolean,
-  onChanges?: React.ChangeEventHandler<HTMLInputElement>
-}
+import { useId } from 'react';
 
-export default (props: RadioProps) =>
-  <div className="flex items-center mb-2 p-1 rounded hover:shadow dark:hover:bg-[#333333] group cursor-pointer">
-    <input
-      id={`checkbox-${props.id}`}
-      className="w-3.5 h-3.5 text-sky-500 bg-gray-100 border-gray-300 rounded cursor-pointer"
-      onChange={props.onChanges} type="checkbox" checked={props.initValue} />
-    <label htmlFor={`checkbox-${props.id}`} className="pl-2 text-sm text-gray-900 dark:text-white w-full select-none cursor-pointer">{props.title}</label>
-  </div>
+type CheckBoxProps = {
+  title: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  hint?: string;
+};
+
+export default function CheckBox(props: CheckBoxProps) {
+  const id = useId();
+  return (
+    <div className="flex items-center p-1 rounded hover:shadow dark:hover:bg-[#333333] group cursor-pointer" title={props.hint}>
+      <input
+        id={id}
+        className="w-3.5 h-3.5 accent-sky-500 cursor-pointer"
+        onChange={e => props.onChange(e.currentTarget.checked)} type="checkbox" checked={props.checked} />
+      <label htmlFor={id} className="pl-2 text-sm text-gray-900 dark:text-white w-full select-none cursor-pointer">{props.title}</label>
+    </div>
+  );
+}
