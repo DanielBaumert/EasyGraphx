@@ -20,6 +20,7 @@ type ToolbarProps = {
   onExportJson: () => void;
   onExportPng: () => void;
   onExportSvg: () => void;
+  onExportStarUml: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
   issues: Issue[];
@@ -79,6 +80,7 @@ export default function Toolbar(p: ToolbarProps) {
                 <hr className="my-1 border-gray-300 dark:border-gray-500" />
                 <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onExportPng(); }}>Export PNG</button>
                 <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onExportSvg(); }}>Export SVG</button>
+                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onExportStarUml(); }}>Export StarUML (.mdj)</button>
               </>
             )}
           </Menu>

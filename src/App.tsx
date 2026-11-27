@@ -24,6 +24,7 @@ import {
 import { autoLayout, packageDescendants } from './api/Layout';
 import { validateDiagram, type Issue } from './api/Validation';
 import { exportPng, exportSvg } from './api/Export';
+import { exportStarUml } from './api/StarUml';
 
 const nodeTypes: NodeTypes = { class: UMLClassNode, note: NoteView, package: PackageView };
 const edgeTypes: EdgeTypes = { uml: UMLEdge };
@@ -280,6 +281,15 @@ export default function App() {
     }
   }, [clearSelection, nodes]);
 
+  const runStarUmlExport = useCallback(() => {
+    try {
+      const warnings = exportStarUml(nodes, edges);
+      if (warnings.length) setToast(`StarUML export: ${warnings.join(' ')}`);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : String(err));
+    }
+  }, [nodes, edges]);
+
   const issues = useMemo(() => validateDiagram(nodes, edges), [nodes, edges]);
 
   const focusIssue = useCallback((issue: Issue) => {
@@ -372,6 +382,7 @@ export default function App() {
         onExportJson={() => downloadDiagram(nodes, edges)}
         onExportPng={() => runExport('png')}
         onExportSvg={() => runExport('svg')}
+        onExportStarUml={runStarUmlExport}
         isDark={isDark}
         onToggleTheme={() => setColorMode(isDark ? 'light' : 'dark')}
         issues={issues}
