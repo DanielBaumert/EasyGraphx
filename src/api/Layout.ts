@@ -1,5 +1,6 @@
 import dagre from '@dagrejs/dagre';
-import type { UMLFlowEdge, UMLFlowNode } from './Storage';
+import { isContainerNode, type UMLFlowEdge, type UMLFlowNode } from './Storage';
+import type { DiagramKind } from './Diagrams';
 
 type Rect = { x: number; y: number; w: number; h: number };
 type XY = { x: number; y: number };
@@ -24,11 +25,11 @@ function contains(outer: Rect, inner: Rect): boolean {
 }
 
 /**
- * Owning package of every node: the smallest package that fully contains it
- * (undefined = top level). Packages can be nested.
+ * Owner of every node: the smallest container (package, system boundary, swimlane, node, component)
+ * that fully contains it (undefined = top level). Containers can be nested.
  */
 export function packageParents(nodes: UMLFlowNode[]): Map<string, string | undefined> {
-  const packages = nodes.filter(n => n.type === 'package').map(p => ({ id: p.id, rect: nodeRect(p) }));
+  const packages = nodes.filter(isContainerNode).map(p => ({ id: p.id, rect: nodeRect(p) }));
   const parents = new Map<string, string | undefined>();
   for (const n of nodes) {
     const r = nodeRect(n);
@@ -64,8 +65,9 @@ export function packageDescendants(packageId: string, nodes: UMLFlowNode[]): str
  * Packages are laid out bottom-up: first each package's content is arranged and the
  * package is resized around it, then the package is placed as one block in its parent.
  */
-export function autoLayout(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): UMLFlowNode[] {
+export function autoLayout(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind = 'class'): UMLFlowNode[] {
   if (nodes.length === 0) return nodes;
+  if (diagram === 'sequence' || diagram === 'timing') return rowLayout(nodes, edges, diagram);
   const parents = packageParents(nodes);
   const children = new Map<string | undefined, UMLFlowNode[]>();
   for (const n of nodes) {
@@ -90,7 +92,7 @@ export function autoLayout(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): UMLFlowN
   const layoutContainer = (container: string | undefined): { w: number; h: number } => {
     const kids = children.get(container) ?? [];
     for (const k of kids) {
-      if (k.type === 'package' && (children.get(k.id)?.length ?? 0) > 0) {
+      if (isContainerNode(k) && (children.get(k.id)?.length ?? 0) > 0) {
         const inner = layoutContainer(k.id);
         size.set(k.id, {
           w: Math.max(PACKAGE_MIN.w, inner.w + 2 * PACKAGE_PAD),
@@ -150,7 +152,7 @@ export function autoLayout(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): UMLFlowN
       const rel = relative.get(k.id)!;
       const pos = { x: Math.round(base.x + rel.x), y: Math.round(base.y + rel.y) };
       absolute.set(k.id, pos);
-      if (k.type === 'package') place(k.id, { x: pos.x + PACKAGE_PAD, y: pos.y + PACKAGE_TAB + PACKAGE_PAD });
+      if (isContainerNode(k)) place(k.id, { x: pos.x + PACKAGE_PAD, y: pos.y + PACKAGE_TAB + PACKAGE_PAD });
     }
   };
   place(undefined, origin);
@@ -158,10 +160,37 @@ export function autoLayout(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): UMLFlowN
   return nodes.map(n => {
     const pos = absolute.get(n.id);
     if (!pos) return n;
-    if (n.type === 'package') {
+    if (isContainerNode(n) && (children.get(n.id)?.length ?? 0) > 0) {
       const s = size.get(n.id) ?? { w: n.width ?? PACKAGE_MIN.w, h: n.height ?? PACKAGE_MIN.h };
       return { ...n, position: pos, width: Math.round(s.w), height: Math.round(s.h) };
     }
     return { ...n, position: pos };
   });
+}
+
+/**
+ * Sequence diagrams: lifelines side by side in the order they are first used by a message;
+ * timing diagrams: lifelines stacked. Other elements (fragments, notes) keep their place.
+ */
+function rowLayout(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind): UMLFlowNode[] {
+  const kind = diagram === 'sequence' ? 'lifeline' : 'timingLifeline';
+  const lanes = nodes.filter(n => n.type === 'element' && n.data.kind === kind);
+  if (lanes.length === 0) return nodes;
+  const firstUse = new Map<string, number>();
+  [...edges].sort((a, b) => (a.data?.order ?? 0) - (b.data?.order ?? 0)).forEach((e, i) => {
+    for (const id of [e.source, e.target]) if (!firstUse.has(id)) firstUse.set(id, i);
+  });
+  const ordered = diagram === 'sequence'
+    ? [...lanes].sort((a, b) => (firstUse.get(a.id) ?? 1e9) - (firstUse.get(b.id) ?? 1e9) || a.position.x - b.position.x)
+    : [...lanes].sort((a, b) => a.position.y - b.position.y);
+  const x0 = Math.min(...lanes.map(n => n.position.x));
+  const y0 = Math.min(...lanes.map(n => n.position.y));
+  const pos = new Map<string, XY>();
+  let cursor = diagram === 'sequence' ? x0 : y0;
+  for (const n of ordered) {
+    const r = nodeRect(n);
+    if (diagram === 'sequence') { pos.set(n.id, { x: cursor, y: y0 }); cursor += (r.w || 140) + 100; }
+    else { pos.set(n.id, { x: x0, y: cursor }); cursor += (r.h || 110) + 20; }
+  }
+  return nodes.map(n => (pos.has(n.id) ? { ...n, position: pos.get(n.id)! } : n));
 }

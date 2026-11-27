@@ -1,13 +1,19 @@
 import { useState, type ReactNode } from 'react';
-import { RELATIONSHIP_KINDS, type UMLRelationshipKind } from '../api/Uml';
-import { ADD_ITEMS, type AddKind } from './toolbarItems';
+import { relationshipMeta, type UMLRelationshipKind } from '../api/Uml';
+import { paletteKey, paletteLabel, type PaletteItem } from '../api/Diagrams';
+import PaletteIcon from './PaletteIcon';
 import type { Issue } from '../api/Validation';
-
+import {
+  AlertCircle, AlertTriangle, CheckCircle, ChevronDown, ClassGlyph, CloseIcon, ConnectIcon, FitIcon, LayoutIcon, MoonIcon,
+  RedoIcon, SunIcon, UndoIcon,
+} from './basic/Icons';
 
 type ToolbarProps = {
   connectionKind: UMLRelationshipKind;
   setConnectionKind: (k: UMLRelationshipKind) => void;
-  onAdd: (kind: AddKind) => void;
+  palette: PaletteItem[];
+  relationshipKinds: UMLRelationshipKind[];
+  onAdd: (item: PaletteItem) => void;
   onLayout: () => void;
   onFit: () => void;
   onUndo: () => void;
@@ -15,6 +21,7 @@ type ToolbarProps = {
   canUndo: boolean;
   canRedo: boolean;
   onNew: () => void;
+  onNewProject: () => void;
   onDemo: () => void;
   onImport: () => void;
   onExportJson: () => void;
@@ -27,30 +34,19 @@ type ToolbarProps = {
   onIssueClick: (issue: Issue) => void;
 };
 
-const btn = 'h-8 px-2.5 rounded text-sm font-medium text-gray-700 dark:text-gray-100 hover:bg-sky-500 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-gray-700 dark:disabled:hover:text-gray-100 cursor-pointer disabled:cursor-default whitespace-nowrap';
-const group = 'flex flex-row items-center gap-0.5 rounded border-2 border-sky-400 bg-white dark:bg-[#3e3e3e] p-0.5 shadow';
-
-const Chevron = () => (
-  <svg className="inline ml-1 w-3 h-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-    <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4z" />
-  </svg>
-);
-
-const UndoIcon = ({ flip }: { flip?: boolean }) => (
-  <svg className={`inline w-4 h-4 mr-1 ${flip ? '-scale-x-100' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-  </svg>
-);
+const Divider = () => <div className="mx-1.5 h-5 w-px shrink-0 bg-[var(--ui-border)]" />;
 
 function Menu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
-      <button type="button" className={btn} onClick={() => setOpen(o => !o)} aria-expanded={open}>{label}<Chevron /></button>
+      <button type="button" className="btn btn-ghost" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu">
+        {label}<ChevronDown size={13} />
+      </button>
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-9 z-30 flex min-w-44 flex-col rounded border-2 border-sky-400 bg-white dark:bg-[#3e3e3e] p-1 shadow-lg">
+          <div className="popover absolute left-0 top-[calc(100%+6px)] z-30 flex min-w-60 flex-col" role="menu">
             {children(() => setOpen(false))}
           </div>
         </>
@@ -59,81 +55,129 @@ function Menu({ label, children }: { label: string; children: (close: () => void
   );
 }
 
+function MenuItem({ onClick, children, hint }: { onClick: () => void; children: ReactNode; hint?: string }) {
+  return (
+    <button type="button" role="menuitem" className="menu-item" onClick={onClick}>
+      {children}{hint && <span className="hint">{hint}</span>}
+    </button>
+  );
+}
+
 export default function Toolbar(p: ToolbarProps) {
   const [showIssues, setShowIssues] = useState(false);
   const errors = p.issues.filter(i => i.severity === 'error').length;
   const warnings = p.issues.length - errors;
+  const status = errors
+    ? { icon: <AlertCircle />, text: `${errors} error${errors > 1 ? 's' : ''}${warnings ? ` · ${warnings}` : ''}`, color: 'var(--ui-danger)' }
+    : warnings
+      ? { icon: <AlertTriangle />, text: `${warnings} warning${warnings > 1 ? 's' : ''}`, color: 'var(--ui-warning)' }
+      : { icon: <CheckCircle />, text: 'Valid', color: 'var(--ui-success)' };
 
   return (
-    <div className="fixed left-4 top-4 z-10 flex max-w-[calc(100vw-28rem)] flex-col gap-2" onKeyDown={e => e.stopPropagation()}>
-      <div className="flex flex-row flex-wrap items-center gap-2">
-        <div className={group}>
-          <span className="px-2 text-sm font-bold text-sky-500 select-none">EasyGraphx</span>
-          <Menu label="File">
-            {close => (
-              <>
-                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onNew(); }}>New empty diagram</button>
-                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onDemo(); }}>Load example</button>
-                <hr className="my-1 border-gray-300 dark:border-gray-500" />
-                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onImport(); }}>Open JSON…</button>
-                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onExportJson(); }}>Save as JSON</button>
-                <hr className="my-1 border-gray-300 dark:border-gray-500" />
-                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onExportPng(); }}>Export PNG</button>
-                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onExportSvg(); }}>Export SVG</button>
-                <button type="button" className={`${btn} text-left`} onClick={() => { close(); p.onExportStarUml(); }}>Export StarUML (.mdj)</button>
-              </>
-            )}
-          </Menu>
-          <button type="button" className={btn} onClick={p.onUndo} disabled={!p.canUndo} title="Undo (Ctrl+Z)"><UndoIcon />Undo</button>
-          <button type="button" className={btn} onClick={p.onRedo} disabled={!p.canRedo} title="Redo (Ctrl+Shift+Z)"><UndoIcon flip />Redo</button>
-        </div>
-
-        <div className={group}>
-          {ADD_ITEMS.map(item => (
-            <button key={item.kind} type="button" className={btn} title={`Add ${item.label}`} onClick={() => p.onAdd(item.kind)}>
-              {item.icon && <span className="font-mono text-xs mr-1">{item.icon}</span>}{item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className={group}>
-          <label className="pl-2 text-xs text-gray-500 dark:text-gray-300 select-none" htmlFor="connection-kind">Connect as</label>
-          <select id="connection-kind" value={p.connectionKind}
-            onChange={e => p.setConnectionKind(e.currentTarget.value as UMLRelationshipKind)}
-            className="h-8 rounded bg-transparent px-1 text-sm text-gray-800 dark:text-gray-100 focus:outline-none cursor-pointer">
-            {RELATIONSHIP_KINDS.filter(k => k.kind !== 'anchor').map(k => (
-              <option key={k.kind} value={k.kind} className="text-black">{k.label}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className={group}>
-          <button type="button" className={btn} onClick={p.onLayout} title="Arrange hierarchically">Auto layout</button>
-          <button type="button" className={btn} onClick={p.onFit} title="Fit diagram to screen">Fit</button>
-          <button type="button" className={btn} onClick={p.onToggleTheme} title="Toggle theme">{p.isDark ? 'Light' : 'Dark'}</button>
-          <button type="button" className={`${btn} ${errors ? 'text-red-500' : warnings ? 'text-amber-500' : 'text-green-600'}`}
-            onClick={() => setShowIssues(s => !s)} title="UML validation">
-            {p.issues.length === 0 ? '✓ Valid' : `${errors ? `${errors} ✕ ` : ''}${warnings ? `${warnings} ⚠` : ''}`}
-          </button>
-        </div>
+    <header className="relative z-20 flex h-12 shrink-0 flex-row items-center gap-0.5 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] px-2"
+      onKeyDown={e => e.stopPropagation()}>
+      <div className="flex flex-row items-center gap-2 pl-1 pr-2 select-none">
+        <span className="text-[var(--ui-accent)]"><ClassGlyph size={18} /></span>
+        <span className="text-sm font-semibold tracking-tight text-[var(--ui-text)]">EasyGraphx</span>
       </div>
 
-      {showIssues && (
-        <div className="max-h-72 w-[30rem] max-w-full overflow-y-auto rounded border-2 border-sky-400 bg-white dark:bg-[#3e3e3e] p-2 shadow">
-          <div className="flex flex-row justify-between pb-1">
-            <span className="text-sm font-medium text-gray-700 dark:text-white">UML 2.5 checks</span>
-            <button type="button" className="text-gray-500 hover:text-red-500 cursor-pointer" onClick={() => setShowIssues(false)}>×</button>
-          </div>
-          {p.issues.length === 0 && <p className="text-sm text-gray-600 dark:text-gray-300">No problems found.</p>}
-          {p.issues.map((issue, i) => (
-            <button type="button" key={i} onClick={() => p.onIssueClick(issue)}
-              className="flex w-full flex-row gap-2 rounded px-1 py-0.5 text-left text-sm text-gray-800 dark:text-gray-100 hover:bg-sky-100 dark:hover:bg-[#333] cursor-pointer">
-              <span className={issue.severity === 'error' ? 'text-red-500' : 'text-amber-500'}>{issue.severity === 'error' ? '✕' : '⚠'}</span>
-              <span>{issue.message}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+      <Menu label="File">
+        {close => (
+          <>
+            <MenuItem onClick={() => { close(); p.onNew(); }}>New diagram</MenuItem>
+            <MenuItem onClick={() => { close(); p.onDemo(); }}>New diagram from example</MenuItem>
+            <MenuItem onClick={() => { close(); p.onNewProject(); }}>New project…</MenuItem>
+            <div className="menu-sep" />
+            <MenuItem onClick={() => { close(); p.onImport(); }}>Open… (JSON, StarUML .mdj)</MenuItem>
+            <MenuItem onClick={() => { close(); p.onExportJson(); }} hint="Ctrl+S">Save project as JSON</MenuItem>
+            <div className="menu-sep" />
+            <div className="menu-heading">Export</div>
+            <MenuItem onClick={() => { close(); p.onExportPng(); }}>PNG image</MenuItem>
+            <MenuItem onClick={() => { close(); p.onExportSvg(); }}>SVG image</MenuItem>
+            <MenuItem onClick={() => { close(); p.onExportStarUml(); }} hint=".mdj">StarUML project (all diagrams)</MenuItem>
+          </>
+        )}
+      </Menu>
+
+      <Divider />
+      <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onUndo} disabled={!p.canUndo} title="Undo (Ctrl+Z)"><UndoIcon /></button>
+      <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onRedo} disabled={!p.canRedo} title="Redo (Ctrl+Shift+Z)"><RedoIcon /></button>
+      <Divider />
+
+      <div className="flex min-w-0 flex-row items-center gap-0.5 no-scrollbar overflow-x-auto">
+        {p.palette.map((item, i) => {
+          const label = paletteLabel(item);
+          // Notes and packages are separated from the diagram's own elements.
+          const other = item.node === 'note' || item.node === 'package';
+          const prevOther = i > 0 && (p.palette[i - 1].node === 'note' || p.palette[i - 1].node === 'package');
+          return (
+            <div key={paletteKey(item)} className="flex flex-row items-center">
+              {i > 0 && other && !prevOther && <Divider />}
+              <button type="button" className="btn btn-ghost !px-2" title={`Add ${label.toLowerCase()}`} onClick={() => p.onAdd(item)}>
+                <PaletteIcon item={item} />
+                <span className={p.palette.length > 8 ? 'sr-only' : 'hidden 2xl:inline'}>{label}</span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <Divider />
+
+      {p.relationshipKinds.length > 0 && <label className="flex shrink-0 flex-row items-center gap-1.5 pl-1 text-[var(--ui-muted)]" title="Relationship kind for new connections">
+        <ConnectIcon />
+        <select value={p.connectionKind} aria-label="Relationship kind for new connections"
+          onChange={e => p.setConnectionKind(e.currentTarget.value as UMLRelationshipKind)}
+          className="input !h-[30px] !w-[11.5rem] !border-transparent !bg-transparent pr-7 font-medium hover:!bg-[var(--ui-hover)]">
+          {p.relationshipKinds.map(k => <option key={k} value={k}>{relationshipMeta(k).label}</option>)}
+        </select>
+      </label>}
+
+      <div className="grow" />
+
+      <button type="button" className="btn btn-ghost" onClick={p.onLayout} title="Arrange hierarchically">
+        <LayoutIcon /><span className="hidden lg:inline">Auto layout</span>
+      </button>
+      <button type="button" className="btn btn-ghost" onClick={p.onFit} title="Fit diagram to screen">
+        <FitIcon /><span className="hidden lg:inline">Fit</span>
+      </button>
+      <Divider />
+      <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onToggleTheme} title={p.isDark ? 'Light theme' : 'Dark theme'}>
+        {p.isDark ? <SunIcon /> : <MoonIcon />}
+      </button>
+
+      <div className="relative ml-1">
+        <button type="button" className="btn btn-ghost" aria-expanded={showIssues} onClick={() => setShowIssues(s => !s)} title="UML 2.5 validation">
+          <span style={{ color: status.color }}>{status.icon}</span>
+          <span className="text-[var(--ui-text)]">{status.text}</span>
+        </button>
+        {showIssues && (
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setShowIssues(false)} />
+            <div className="popover absolute right-0 top-[calc(100%+6px)] z-30 flex w-[26rem] max-w-[calc(100vw-1rem)] flex-col !p-0">
+              <div className="flex flex-row items-center justify-between border-b border-[var(--ui-border)] py-2 pl-3 pr-2">
+                <span className="text-[13px] font-semibold text-[var(--ui-text)]">UML 2.5 checks</span>
+                <button type="button" className="icon-btn" title="Close" onClick={() => setShowIssues(false)}><CloseIcon size={14} /></button>
+              </div>
+              <div className="max-h-80 overflow-y-auto p-1">
+                {p.issues.length === 0 && (
+                  <p className="flex flex-row items-center gap-2 px-2 py-3 text-[13px] text-[var(--ui-text-2)]">
+                    <span style={{ color: 'var(--ui-success)' }}><CheckCircle /></span>No problems found.
+                  </p>
+                )}
+                {p.issues.map((issue, i) => (
+                  <button type="button" key={i} onClick={() => p.onIssueClick(issue)}
+                    className="menu-item !h-auto items-start !whitespace-normal py-1.5">
+                    <span className="mt-px shrink-0" style={{ color: issue.severity === 'error' ? 'var(--ui-danger)' : 'var(--ui-warning)' }}>
+                      {issue.severity === 'error' ? <AlertCircle size={15} /> : <AlertTriangle size={15} />}
+                    </span>
+                    <span className="leading-snug">{issue.message}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </header>
   );
 }

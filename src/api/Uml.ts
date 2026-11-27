@@ -3,6 +3,8 @@
  *
  * Notation follows the UML 2.5.1 specification (OMG formal/17-12-05):
  *  - Property:  [visibility] ['/'] name [':' type] ['[' multiplicity ']'] ['=' default] ['{' modifiers '}']   (§9.5.4)
+ *
+ * The model is limited to what StarUML (.mdj) can represent, so diagrams round-trip without loss.
  *  - Operation: [visibility] name '(' [parameter-list] ')' [':' return-type ['[' multiplicity ']']] ['{' properties '}'] (§9.6.4)
  *  - Parameter: [direction] name ':' type ['[' multiplicity ']'] ['=' default]
  *  - Static features are underlined, abstract classifiers/operations are shown in italics.
@@ -72,8 +74,10 @@ export type UMLAttribute = {
   isStatic?: boolean;
   isDerived?: boolean;
   isReadOnly?: boolean;
-  /** Extra property modifiers, e.g. "unique", "ordered", "id". Comma separated. */
-  modifiers?: string;
+  isOrdered?: boolean;
+  isUnique?: boolean;
+  /** Part of the identity of the owning classifier: {id}. */
+  isID?: boolean;
 };
 
 export type UMLOperation = {
@@ -87,8 +91,6 @@ export type UMLOperation = {
   isStatic?: boolean;
   isAbstract?: boolean;
   isQuery?: boolean;
-  /** Extra operation properties, e.g. "redefines foo". Comma separated. */
-  modifiers?: string;
 };
 
 export type UMLEnumerationLiteral = {
@@ -109,7 +111,7 @@ export type UMLClass = {
   __type__: 'class';
   kind: UMLClassifierKind;
   name: string;
-  /** User-defined stereotypes, comma separated (e.g. "entity, persistent"). */
+  /** Stereotype name, e.g. "entity" (StarUML has a single stereotype per element). */
   stereotypes?: string;
   visibility?: UMLVisibility;
   isAbstract?: boolean;
@@ -129,8 +131,6 @@ export type UMLClass = {
 export type UMLNote = {
   __type__: 'note';
   text: string;
-  /** Show the text as a constraint, i.e. in braces. */
-  isConstraint?: boolean;
 };
 
 export type UMLPackage = {
@@ -139,7 +139,143 @@ export type UMLPackage = {
   stereotypes?: string;
 };
 
-export type UMLNodeData = UMLClass | UMLNote | UMLPackage;
+// ---------------------------------------------------------------------------
+// Elements of the other diagram types (use case, activity, state machine, interactions, …)
+// ---------------------------------------------------------------------------
+
+export type UMLElementKind =
+  // use case
+  | 'actor' | 'useCase' | 'subject'
+  // activity / state machine / interaction overview (control nodes are shared)
+  | 'initial' | 'final' | 'flowFinal' | 'decision' | 'fork' | 'action' | 'objectNode' | 'sendSignal' | 'acceptEvent' | 'partition'
+  | 'state' | 'junction' | 'history' | 'terminate'
+  // component / deployment / composite structure / object
+  | 'component' | 'artifact' | 'node' | 'port' | 'part' | 'collaboration' | 'object'
+  // interactions
+  | 'lifeline' | 'fragment' | 'interactionUse' | 'timingLifeline'
+  // profile
+  | 'stereotype' | 'metaclass';
+
+export const INTERACTION_OPERATORS = ['alt', 'opt', 'loop', 'par', 'break', 'critical', 'neg', 'strict', 'seq', 'ignore', 'consider', 'assert'] as const;
+export type UMLInteractionOperator = (typeof INTERACTION_OPERATORS)[number];
+
+/**
+ * A node of a non-class diagram. Kind-specific content lives in a few shared fields:
+ * - `type`: classifier of an object / part / lifeline / object node / port ("name : Type").
+ * - `body`: one entry per line — object slots ("x = 1"), state activities ("entry / init"),
+ *   use case extension points, stereotype attributes ("name : Type"), fragment operand guards,
+ *   timing lifeline states.
+ * - `timeline`: timing lifeline value over time, "State duration, …" (e.g. "Idle 40, Busy 80").
+ */
+export type UMLElement = {
+  __type__: 'element';
+  kind: UMLElementKind;
+  name: string;
+  stereotype?: string;
+  type?: string;
+  multiplicity?: string;
+  body?: string;
+  timeline?: string;
+  operator?: UMLInteractionOperator;
+  /** History pseudostate: deep (H*) instead of shallow (H). */
+  isDeep?: boolean;
+  /** Fork/join bar and partitions: vertical instead of horizontal. */
+  isVertical?: boolean;
+  isAbstract?: boolean;
+};
+
+export type UMLNodeData = UMLClass | UMLNote | UMLPackage | UMLElement;
+
+export type ElementMeta = {
+  kind: UMLElementKind;
+  label: string;
+  /** Default size; elements with `resizable` keep an explicit size. */
+  size: { w: number; h: number };
+  resizable?: boolean;
+  /** Elements lying inside it belong to it and move with it (like packages). */
+  container?: boolean;
+  /** Has a name that is shown and edited. */
+  named: boolean;
+  /** Label of the `body` field in the inspector, if the kind uses it. */
+  bodyLabel?: string;
+  bodyPlaceholder?: string;
+  /** Shows a `name : Type` field. */
+  typed?: boolean;
+  /** Is a classifier (can take part in associations, generalizations, …). */
+  classifier?: boolean;
+  description: string;
+};
+
+export const ELEMENT_KINDS: ElementMeta[] = [
+  { kind: 'actor', label: 'Actor', size: { w: 80, h: 96 }, named: true, classifier: true, description: 'A role played by a user or an external system.' },
+  { kind: 'useCase', label: 'Use case', size: { w: 160, h: 64 }, named: true, classifier: true, bodyLabel: 'Extension points', bodyPlaceholder: 'one per line', description: 'Something the system does for its actors.' },
+  { kind: 'subject', label: 'System boundary', size: { w: 360, h: 300 }, resizable: true, container: true, named: true, description: 'The system (subject) the use cases belong to.' },
+  { kind: 'initial', label: 'Initial node', size: { w: 24, h: 24 }, named: false, description: 'Where the flow starts.' },
+  { kind: 'final', label: 'Final node', size: { w: 28, h: 28 }, named: false, description: 'Ends the whole activity / state machine.' },
+  { kind: 'flowFinal', label: 'Flow final', size: { w: 26, h: 26 }, named: false, description: 'Ends one flow only.' },
+  { kind: 'decision', label: 'Decision / merge', size: { w: 36, h: 36 }, named: false, description: 'Branches by guards [x] or merges alternative flows.' },
+  { kind: 'fork', label: 'Fork / join', size: { w: 120, h: 8 }, resizable: true, named: false, description: 'Splits into or joins concurrent flows.' },
+  { kind: 'action', label: 'Action', size: { w: 140, h: 48 }, named: true, description: 'A single step of an activity.' },
+  { kind: 'objectNode', label: 'Object node', size: { w: 120, h: 44 }, named: true, typed: true, description: 'An object flowing through the activity.' },
+  { kind: 'sendSignal', label: 'Send signal', size: { w: 140, h: 44 }, named: true, description: 'Sends a signal.' },
+  { kind: 'acceptEvent', label: 'Accept event', size: { w: 140, h: 44 }, named: true, description: 'Waits for an event.' },
+  { kind: 'partition', label: 'Partition (swimlane)', size: { w: 240, h: 420 }, resizable: true, container: true, named: true, description: 'Groups actions by who performs them.' },
+  { kind: 'state', label: 'State', size: { w: 150, h: 60 }, resizable: true, named: true, bodyLabel: 'Internal activities', bodyPlaceholder: 'entry / openDoor\ndo / wait\nexit / closeDoor', description: 'A situation in the life of an object.' },
+  { kind: 'junction', label: 'Junction', size: { w: 16, h: 16 }, named: false, description: 'Chains transitions together.' },
+  { kind: 'history', label: 'History', size: { w: 28, h: 28 }, named: false, description: 'Resumes the last active sub-state (H, or H* for deep).' },
+  { kind: 'terminate', label: 'Terminate', size: { w: 24, h: 24 }, named: false, description: 'Terminates the state machine.' },
+  { kind: 'component', label: 'Component', size: { w: 180, h: 80 }, resizable: true, container: true, named: true, classifier: true, description: 'A modular, replaceable part of the system.' },
+  { kind: 'artifact', label: 'Artifact', size: { w: 150, h: 64 }, named: true, classifier: true, description: 'A physical piece of information, e.g. a file.' },
+  { kind: 'node', label: 'Node', size: { w: 220, h: 140 }, resizable: true, container: true, named: true, classifier: true, description: 'A computational resource (device or execution environment).' },
+  { kind: 'port', label: 'Port', size: { w: 20, h: 20 }, named: true, typed: true, description: 'Interaction point of a classifier.' },
+  { kind: 'part', label: 'Part', size: { w: 150, h: 56 }, named: true, typed: true, description: 'A property of the structured classifier (name : Type [n]).' },
+  { kind: 'collaboration', label: 'Collaboration', size: { w: 200, h: 100 }, resizable: true, named: true, classifier: true, description: 'Roles working together.' },
+  { kind: 'object', label: 'Object', size: { w: 160, h: 70 }, named: true, typed: true, bodyLabel: 'Slots', bodyPlaceholder: 'name = "Ann"\nage = 42', description: 'An instance of a classifier.' },
+  { kind: 'lifeline', label: 'Lifeline', size: { w: 140, h: 420 }, resizable: true, named: true, typed: true, description: 'A participant of the interaction.' },
+  { kind: 'fragment', label: 'Combined fragment', size: { w: 320, h: 160 }, resizable: true, named: false, bodyLabel: 'Operand guards', bodyPlaceholder: 'x > 0\nelse', description: 'alt / opt / loop / par … around a part of the interaction.' },
+  { kind: 'interactionUse', label: 'Interaction use', size: { w: 220, h: 64 }, resizable: true, named: true, description: 'Refers to another interaction (ref).' },
+  { kind: 'timingLifeline', label: 'Timing lifeline', size: { w: 520, h: 120 }, resizable: true, named: true, typed: true, bodyLabel: 'States (top to bottom)', bodyPlaceholder: 'Idle\nBusy\nOff', description: 'The states of a participant over time.' },
+  { kind: 'stereotype', label: 'Stereotype', size: { w: 160, h: 70 }, named: true, classifier: true, bodyLabel: 'Tag definitions', bodyPlaceholder: 'author : String', description: 'Extends a metaclass with new properties.' },
+  { kind: 'metaclass', label: 'Metaclass', size: { w: 160, h: 56 }, named: true, description: 'A UML metaclass that a stereotype extends, e.g. Class.' },
+];
+
+export function elementMeta(kind: UMLElementKind): ElementMeta {
+  return ELEMENT_KINDS.find(k => k.kind === kind) ?? ELEMENT_KINDS[0];
+}
+
+export function createElement(kind: UMLElementKind, partial: Partial<UMLElement> = {}): UMLElement {
+  const defaults: Partial<Record<UMLElementKind, Partial<UMLElement>>> = {
+    actor: { name: 'Actor' }, useCase: { name: 'Use case' }, subject: { name: 'System' },
+    action: { name: 'Action' }, objectNode: { name: 'object' }, sendSignal: { name: 'Signal' }, acceptEvent: { name: 'Event' },
+    partition: { name: 'Partition' }, state: { name: 'State' }, component: { name: 'Component' }, artifact: { name: 'artifact.jar' },
+    node: { name: 'Node' }, port: { name: 'p' }, part: { name: 'part', type: 'Type' }, collaboration: { name: 'Collaboration' },
+    object: { name: 'obj', type: 'Class' }, lifeline: { name: 'a', type: 'A' }, fragment: { operator: 'alt', body: 'condition\nelse' },
+    interactionUse: { name: 'Interaction' }, timingLifeline: { name: 'object', body: 'Idle\nBusy', timeline: 'Idle 120, Busy 160, Idle 200' },
+    stereotype: { name: 'Stereotype' }, metaclass: { name: 'Class' },
+  };
+  return { __type__: 'element', kind, name: '', ...defaults[kind], ...partial };
+}
+
+/** Lines of a multi-line body field, trimmed, without empty lines. */
+export function bodyLines(body?: string): string[] {
+  return (body ?? '').split('\n').map(l => l.trim()).filter(Boolean);
+}
+
+/** "name : Type" (either part may be missing). */
+export function typedName(name?: string, type?: string, multiplicity?: string): string {
+  const n = name?.trim() ?? '';
+  const t = type?.trim();
+  const m = multiplicity?.trim();
+  return `${n}${t ? ` : ${t}` : ''}${m ? ` [${m.replace(/^\[|\]$/g, '')}]` : ''}`;
+}
+
+/** Timing lifeline timeline "Idle 40, Busy 80" → segments. Unknown durations default to 80. */
+export function parseTimeline(timeline?: string): { state: string; duration: number }[] {
+  return (timeline ?? '').split(',').map(s => s.trim()).filter(Boolean).map(seg => {
+    const m = /^(.*?)\s+(\d+(?:\.\d+)?)$/.exec(seg);
+    return m ? { state: m[1].trim(), duration: Math.min(10_000, Number(m[2])) } : { state: seg, duration: 80 };
+  });
+}
 
 // Compatibility aliases for the older naming.
 export type UMLMethode = UMLOperation;
@@ -157,7 +293,32 @@ export type UMLRelationshipKind =
   | 'dependency'
   | 'usage'
   | 'containment'
-  | 'anchor';
+  | 'anchor'
+  // use case
+  | 'include'
+  | 'extend'
+  // activity / interaction overview
+  | 'controlFlow'
+  | 'objectFlow'
+  // state machine
+  | 'transition'
+  // sequence / communication
+  | 'message'
+  // object / composite structure / deployment / profile
+  | 'link'
+  | 'connector'
+  | 'deployment'
+  | 'communicationPath'
+  | 'extension';
+
+export type UMLMessageSort = 'synchCall' | 'asynchCall' | 'reply' | 'createMessage' | 'deleteMessage';
+export const MESSAGE_SORTS: { value: UMLMessageSort; label: string }[] = [
+  { value: 'synchCall', label: 'Synchronous call' },
+  { value: 'asynchCall', label: 'Asynchronous' },
+  { value: 'reply', label: 'Reply' },
+  { value: 'createMessage', label: 'Create' },
+  { value: 'deleteMessage', label: 'Delete' },
+];
 
 export type UMLNavigability = 'unspecified' | 'navigable' | 'nonNavigable';
 
@@ -166,23 +327,15 @@ export type UMLAssociationEnd = {
   multiplicity?: string;
   navigability?: UMLNavigability;
   visibility?: UMLVisibility;
-  /** End property modifiers, comma separated: ordered, unique, nonunique, seq, readOnly, union, subsets x, redefines x. */
-  properties?: string;
+  isOrdered?: boolean;
+  isUnique?: boolean;
+  isReadOnly?: boolean;
+  isID?: boolean;
   /**
    * Ownership dot (§11.5.4): this end is owned by the classifier at the OTHER end
    * (i.e. it is an attribute of that classifier). Drawn as a small filled dot at this end.
    */
   ownedByOpposite?: boolean;
-};
-
-/** Generalization set (§9.7). All generalizations with the same name and general classifier form one set. */
-export type UMLGeneralizationSet = {
-  name: string;
-  /** {complete} vs {incomplete} — default incomplete. */
-  isCovering?: boolean;
-  /** {disjoint} vs {overlapping} — default overlapping. */
-  isDisjoint?: boolean;
-  powertype?: string;
 };
 
 export type UMLRelationship = {
@@ -191,16 +344,22 @@ export type UMLRelationship = {
   name?: string;
   /** Stereotype/keyword shown as «…» e.g. "use", "create", "import". */
   stereotype?: string;
-  /** Show a filled reading-direction triangle next to the association name. */
-  showReadingDirection?: boolean;
   /** Derived association: name is prefixed with '/'. */
   isDerived?: boolean;
   /** Id of a class node that is the association class of this association (dashed line). */
   associationClassId?: string;
   /** Constraint on the relationship, shown as {…} near its middle. */
   constraint?: string;
-  /** Only for generalizations. */
-  generalizationSet?: UMLGeneralizationSet;
+  /** Control/object flows and transitions: [guard]; extend: condition. */
+  guard?: string;
+  /** Transition: trigger event(s), e.g. "click". */
+  trigger?: string;
+  /** Transition: effect behaviour, e.g. "save()". */
+  effect?: string;
+  /** Message kind (sequence and communication diagrams). */
+  messageSort?: UMLMessageSort;
+  /** Position of a message in the interaction; messages are drawn top to bottom by it. */
+  order?: number;
   source: UMLAssociationEnd;
   target: UMLAssociationEnd;
 };
@@ -230,7 +389,21 @@ export const RELATIONSHIP_KINDS: RelationshipMeta[] = [
   { kind: 'usage', label: 'Usage', description: 'Source requires the target «use».', dashed: true, keyword: 'use', hasEnds: false },
   { kind: 'containment', label: 'Containment', description: 'Notation for ownership: source is a member nested in the target (⊕ at owner). Not a relationship of its own in the UML metamodel.', dashed: false, hasEnds: false },
   { kind: 'anchor', label: 'Note anchor', description: 'Attaches a comment to an element.', dashed: true, hasEnds: false },
+  { kind: 'include', label: 'Include', description: 'The source use case always includes the target.', dashed: true, keyword: 'include', hasEnds: false },
+  { kind: 'extend', label: 'Extend', description: 'The source use case optionally extends the target (condition).', dashed: true, keyword: 'extend', hasEnds: false },
+  { kind: 'controlFlow', label: 'Control flow', description: 'Passes control to the next node; [guard] on decisions.', dashed: false, hasEnds: false },
+  { kind: 'objectFlow', label: 'Object flow', description: 'Passes objects or data to the next node.', dashed: false, hasEnds: false },
+  { kind: 'transition', label: 'Transition', description: 'trigger [guard] / effect — changes from source to target state.', dashed: false, hasEnds: false },
+  { kind: 'message', label: 'Message', description: 'Communication between two lifelines.', dashed: false, hasEnds: false },
+  { kind: 'link', label: 'Link', description: 'An instance of an association between two objects.', dashed: false, hasEnds: true },
+  { kind: 'connector', label: 'Connector', description: 'Links parts or ports so they can communicate.', dashed: false, hasEnds: true },
+  { kind: 'deployment', label: 'Deployment', description: 'The artifact (source) is deployed on the node (target).', dashed: true, keyword: 'deploy', hasEnds: false },
+  { kind: 'communicationPath', label: 'Communication path', description: 'Nodes can exchange signals and messages.', dashed: false, hasEnds: true },
+  { kind: 'extension', label: 'Extension', description: 'The stereotype (source) extends the metaclass (target).', dashed: false, hasEnds: false },
 ];
+
+/** Relationship kinds whose ends carry role names and multiplicities. Only associations take association classes. */
+export const isAssociationLike = (kind: UMLRelationshipKind) => kind === 'association' || kind === 'aggregation' || kind === 'composition';
 
 export function relationshipMeta(kind: UMLRelationshipKind): RelationshipMeta {
   return RELATIONSHIP_KINDS.find(r => r.kind === kind) ?? RELATIONSHIP_KINDS[0];
@@ -242,10 +415,51 @@ export const DEPENDENCY_STEREOTYPES = [
   'abstraction', 'derive', 'refine', 'trace', 'substitute', 'responsibility', 'flow',
 ];
 
+export type StereotypeInfo = { name: string; description: string };
+
+/** Class stereotypes from the UML 2.5 standard profile plus the common analysis (ECB) stereotypes. */
+export const CLASS_STEREOTYPES: StereotypeInfo[] = [
+  { name: 'entity', description: 'Persistent information the system keeps track of' },
+  { name: 'control', description: 'Coordinates the behaviour of a use case' },
+  { name: 'boundary', description: 'Interface between the system and an actor' },
+  { name: 'utility', description: 'Only static attributes and operations, no instances' },
+  { name: 'focus', description: 'Core logic that auxiliary classes support' },
+  { name: 'auxiliary', description: 'Supports a more central «focus» class' },
+  { name: 'type', description: 'Specifies a domain of objects without implementation' },
+  { name: 'implementationClass', description: 'Implementation of a «type» in a programming language' },
+  { name: 'specification', description: 'Specifies objects without defining their implementation' },
+  { name: 'metaclass', description: 'Its instances are classes' },
+];
+
+export const PACKAGE_STEREOTYPES: StereotypeInfo[] = [
+  { name: 'framework', description: 'Reusable architectural elements and patterns' },
+  { name: 'modelLibrary', description: 'Elements meant to be reused by other models' },
+  { name: 'systemModel', description: 'Top-level model of the whole system' },
+  { name: 'subsystem', description: 'Large unit of decomposition of the system' },
+  { name: 'metamodel', description: 'Model that defines a modelling language' },
+];
+
+/** Standard dependency stereotypes (UML 2.5 Annex C) with their meaning. */
+export const DEPENDENCY_STEREOTYPE_INFO: StereotypeInfo[] = [
+  { name: 'use', description: 'Client needs the supplier to work' },
+  { name: 'call', description: 'An operation calls an operation of the supplier' },
+  { name: 'create', description: 'Client creates instances of the supplier' },
+  { name: 'instantiate', description: 'Operations of the client create supplier instances' },
+  { name: 'send', description: 'Client sends the supplier signal' },
+  { name: 'import', description: 'Public package import' },
+  { name: 'access', description: 'Private package import' },
+  { name: 'merge', description: 'Package merge' },
+  { name: 'abstraction', description: 'Same concept at different levels of abstraction' },
+  { name: 'derive', description: 'Client can be computed from the supplier' },
+  { name: 'refine', description: 'Client is a more detailed version of the supplier' },
+  { name: 'trace', description: 'Historical link between versions of a concept' },
+  { name: 'substitute', description: 'Client can replace the supplier at runtime' },
+  { name: 'responsibility', description: 'Client has an obligation towards the supplier' },
+  { name: 'flow', description: 'Information flows from client to supplier' },
+];
+
 export const COMMON_MULTIPLICITIES = ['0..1', '1', '0..*', '1..*', '*'];
 
-/** Property modifiers for association ends / attributes (§9.5.4). */
-export const END_PROPERTIES = ['ordered', 'unique', 'nonunique', 'seq', 'readOnly', 'union', 'subsets ', 'redefines ', 'id'];
 
 // ---------------------------------------------------------------------------
 // Ids & factories
@@ -307,6 +521,11 @@ export function createRelationship(kind: UMLRelationshipKind, partial: Partial<U
 // Notation (to string)
 // ---------------------------------------------------------------------------
 
+/** {readOnly, ordered, unique, id} — the property flags StarUML supports on attributes and association ends. */
+function flagsToProperties(f: { isReadOnly?: boolean; isOrdered?: boolean; isUnique?: boolean; isID?: boolean }): string[] {
+  return [f.isReadOnly && 'readOnly', f.isOrdered && 'ordered', f.isUnique && 'unique', f.isID && 'id'].filter((x): x is string => !!x);
+}
+
 function splitList(list?: string): string[] {
   return (list ?? '').split(',').map(s => s.trim()).filter(Boolean);
 }
@@ -327,7 +546,7 @@ export function attributeToString(a: UMLAttribute): string {
   const m = formatMultiplicity(a.multiplicity);
   if (m) parts.push(' ', m);
   if (a.defaultValue?.trim()) parts.push(' = ', a.defaultValue.trim());
-  const mods = [...(a.isReadOnly ? ['readOnly'] : []), ...splitList(a.modifiers)];
+  const mods = flagsToProperties(a);
   if (mods.length) parts.push(' {', mods.join(', '), '}');
   return parts.join('');
 }
@@ -352,8 +571,7 @@ export function operationToString(o: UMLOperation): string {
     const m = formatMultiplicity(o.returnMultiplicity);
     if (m) parts.push(' ', m);
   }
-  const mods = [...(o.isQuery ? ['query'] : []), ...splitList(o.modifiers)];
-  if (mods.length) parts.push(' {', mods.join(', '), '}');
+  if (o.isQuery) parts.push(' {query}');
   return parts.join('');
 }
 
@@ -364,15 +582,17 @@ export function constraintToString(c: UMLConstraint): string {
 
 /** `{ordered, subsets x}` for an association end, or undefined. */
 export function endPropertiesToString(end: UMLAssociationEnd): string | undefined {
-  const items = splitList(end.properties);
+  const items = flagsToProperties(end);
   return items.length ? `{${items.join(', ')}}` : undefined;
 }
 
-/** `name : Powertype {complete, disjoint}` */
-export function generalizationSetToString(gs: UMLGeneralizationSet): string {
-  const head = [gs.name.trim(), gs.powertype?.trim() ? `: ${gs.powertype.trim()}` : ''].filter(Boolean).join(' ');
-  const cons = `{${gs.isCovering ? 'complete' : 'incomplete'}, ${gs.isDisjoint ? 'disjoint' : 'overlapping'}}`;
-  return head ? `${head} ${cons}` : cons;
+/** Transition label: `trigger [guard] / effect`. */
+export function transitionLabel(r: Pick<UMLRelationship, 'trigger' | 'guard' | 'effect'>): string | undefined {
+  const t = r.trigger?.trim();
+  const g = r.guard?.trim();
+  const e = r.effect?.trim();
+  const text = [t, g ? `[${g}]` : '', e ? `/ ${e}` : ''].filter(Boolean).join(' ');
+  return text || undefined;
 }
 
 /** «keyword, stereotype1, stereotype2» or undefined. */
@@ -421,6 +641,13 @@ function normVisibility(v: unknown): UMLVisibility | undefined {
 type Loose = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : undefined);
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+/** Only the plain-object entries of an untrusted array (drops null, numbers, strings, nested arrays). */
+export const objects = (v: unknown): Loose[] =>
+  Array.isArray(v) ? v.filter((x): x is Loose => typeof x === 'object' && x !== null && !Array.isArray(x)) : [];
+
+/** Lower-cased entries of a legacy comma separated modifier list (e.g. "ordered, unique"). */
+const legacyList = (v: unknown) => new Set(splitList(str(v)).map(x => x.toLowerCase()));
+const flagOr = (v: unknown, legacy: Set<string>, key: string) => bool(v) ?? (legacy.has(key) || undefined);
 
 export function normalizeClassifier(raw: Loose): UMLClass {
   const kinds = CLASSIFIER_KINDS.map(k => k.kind) as string[];
@@ -434,9 +661,9 @@ export function normalizeClassifier(raw: Loose): UMLClass {
     if (match) kind = match.kind; else stereotypes = legacyProperty;
   }
 
-  const attrs = Array.isArray(raw.attributes) ? (raw.attributes as Loose[]) : [];
-  const ops = Array.isArray(raw.methods) ? (raw.methods as Loose[]) : Array.isArray(raw.methodes) ? (raw.methodes as Loose[]) : [];
-  const lits = Array.isArray(raw.literals) ? (raw.literals as Loose[]) : [];
+  const attrs = objects(raw.attributes);
+  const ops = objects(Array.isArray(raw.methods) ? raw.methods : raw.methodes);
+  const lits = objects(raw.literals);
 
   return {
     __type__: 'class',
@@ -449,7 +676,7 @@ export function normalizeClassifier(raw: Loose): UMLClass {
     templateParameters: str(raw.templateParameters),
     hideAttributes: bool(raw.hideAttributes),
     hideOperations: bool(raw.hideOperations),
-    attributes: attrs.map(a => ({
+    attributes: attrs.map(a => { const mods = legacyList(a.modifiers); return {
       __type__: 'attribute',
       id: str(a.id) ?? newId('attr'),
       name: str(a.name) ?? '',
@@ -459,9 +686,11 @@ export function normalizeClassifier(raw: Loose): UMLClass {
       defaultValue: str(a.defaultValue),
       isStatic: bool(a.isStatic),
       isDerived: bool(a.isDerived),
-      isReadOnly: bool(a.isReadOnly) ?? bool(a.isConstant),
-      modifiers: str(a.modifiers),
-    })),
+      isReadOnly: bool(a.isReadOnly) ?? bool(a.isConstant) ?? (mods.has('readonly') || undefined),
+      isOrdered: flagOr(a.isOrdered, mods, 'ordered'),
+      isUnique: flagOr(a.isUnique, mods, 'unique'),
+      isID: flagOr(a.isID, mods, 'id'),
+    } satisfies UMLAttribute; }),
     methods: ops.map(o => ({
       __type__: 'method',
       id: str(o.id) ?? newId('op'),
@@ -472,8 +701,7 @@ export function normalizeClassifier(raw: Loose): UMLClass {
       isStatic: bool(o.isStatic),
       isAbstract: bool(o.isAbstract),
       isQuery: bool(o.isQuery),
-      modifiers: str(o.modifiers),
-      parameters: (Array.isArray(o.parameters) ? (o.parameters as Loose[]) : []).map(p => ({
+      parameters: objects(o.parameters).map(p => ({
         __type__: 'parameter',
         id: str(p.id) ?? newId('param'),
         name: str(p.name) ?? '',
@@ -484,40 +712,68 @@ export function normalizeClassifier(raw: Loose): UMLClass {
       })),
     })),
     literals: lits.map(l => ({ __type__: 'literal', id: str(l.id) ?? newId('lit'), name: str(l.name) ?? '' })),
-    constraints: (Array.isArray(raw.constraints) ? (raw.constraints as Loose[]) : []).map(c => ({
+    constraints: objects(raw.constraints).map(c => ({
       __type__: 'constraint', id: str(c.id) ?? newId('cons'), name: str(c.name), body: str(c.body) ?? '',
     })),
   };
 }
 
-export function normalizeRelationship(raw: Loose | undefined): UMLRelationship {
+const ELEMENT_KIND_SET = new Set<string>(ELEMENT_KINDS.map(k => k.kind));
+
+/** Element data from an untrusted file: unknown kinds become actions, every field is type-checked. */
+export function normalizeElement(raw: Loose): UMLElement {
+  const kind = (typeof raw.kind === 'string' && ELEMENT_KIND_SET.has(raw.kind) ? raw.kind : 'action') as UMLElementKind;
+  const op = str(raw.operator);
+  const cap = (v: unknown, n: number) => str(v)?.slice(0, n);
+  return {
+    __type__: 'element',
+    kind,
+    name: cap(raw.name, 1000) ?? '',
+    stereotype: cap(raw.stereotype, 200),
+    type: cap(raw.type, 200),
+    multiplicity: cap(raw.multiplicity, 50),
+    body: cap(raw.body, 20_000),
+    timeline: cap(raw.timeline, 5000),
+    operator: (INTERACTION_OPERATORS as readonly string[]).includes(op ?? '') ? op as UMLInteractionOperator : undefined,
+    isDeep: bool(raw.isDeep),
+    isVertical: bool(raw.isVertical),
+    isAbstract: bool(raw.isAbstract),
+  };
+}
+
+export function normalizeRelationship(raw: unknown): UMLRelationship {
   const kinds = RELATIONSHIP_KINDS.map(k => k.kind) as string[];
-  const r = raw ?? {};
+  const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const r: Loose = isObj(raw) ? raw : {};
   const end = (e: unknown): UMLAssociationEnd => {
-    const x = (e ?? {}) as Loose;
+    const x: Loose = isObj(e) ? e : {};
     const nav = str(x.navigability);
+    const props = legacyList(x.properties);
     return {
       role: str(x.role),
       multiplicity: str(x.multiplicity),
       visibility: normVisibility(x.visibility),
       navigability: nav === 'navigable' || nav === 'nonNavigable' ? nav : 'unspecified',
-      properties: str(x.properties),
+      isOrdered: flagOr(x.isOrdered, props, 'ordered'),
+      isUnique: flagOr(x.isUnique, props, 'unique'),
+      isReadOnly: flagOr(x.isReadOnly, props, 'readonly'),
+      isID: flagOr(x.isID, props, 'id'),
       ownedByOpposite: bool(x.ownedByOpposite),
     };
   };
-  const gsRaw = r.generalizationSet as Loose | undefined;
   return {
     __type__: 'relationship',
     kind: (typeof r.kind === 'string' && kinds.includes(r.kind) ? r.kind : 'association') as UMLRelationshipKind,
     name: str(r.name),
     stereotype: str(r.stereotype),
-    showReadingDirection: bool(r.showReadingDirection),
     isDerived: bool(r.isDerived),
     associationClassId: str(r.associationClassId),
+    guard: str(r.guard),
+    trigger: str(r.trigger),
+    effect: str(r.effect),
+    messageSort: MESSAGE_SORTS.some(m => m.value === r.messageSort) ? r.messageSort as UMLMessageSort : undefined,
+    order: typeof r.order === 'number' && Number.isFinite(r.order) ? Math.max(-1e6, Math.min(1e6, r.order)) : undefined,
     constraint: str(r.constraint),
-    generalizationSet: gsRaw && typeof gsRaw === 'object' && typeof gsRaw.name === 'string'
-      ? { name: gsRaw.name, isCovering: bool(gsRaw.isCovering), isDisjoint: bool(gsRaw.isDisjoint), powertype: str(gsRaw.powertype) }
-      : undefined,
     source: end(r.source),
     target: end(r.target),
   };

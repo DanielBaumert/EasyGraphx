@@ -2,7 +2,7 @@ type LabelProps = {
   title: string;
 };
 
-const LabelSmall = (props: LabelProps) =>
-  <label className="text-xs font-small text-gray-500 dark:text-gray-200 w-100-full select-none">{props.title}</label>;
+/** Section heading inside the inspector. */
+const LabelSmall = (props: LabelProps) => <div className="section-title">{props.title}</div>;
 
 export default LabelSmall;

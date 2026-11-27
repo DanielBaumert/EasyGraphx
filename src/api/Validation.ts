@@ -1,5 +1,6 @@
 import type { UMLFlowEdge, UMLFlowNode } from './Storage';
-import { relationshipMeta, type UMLClass, type UMLClassifierKind } from './Uml';
+import { bodyLines, elementMeta, parseTimeline, relationshipMeta, type UMLClass, type UMLClassifierKind } from './Uml';
+import { allowedRelationshipKinds, diagramMeta, type DiagramKind } from './Diagrams';
 
 export type Issue = {
   severity: 'error' | 'warning';
@@ -45,7 +46,7 @@ function maySpecialize(specific: UMLClassifierKind, general: UMLClassifierKind):
 }
 
 /** A light-weight checker for the most common UML 2.5 well-formedness rules. */
-export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Issue[] {
+export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind = 'class'): Issue[] {
   const issues: Issue[] = [];
   const byId = new Map(nodes.map(n => [n.id, n]));
   const classifier = (id: string): UMLClass | undefined => {
@@ -96,7 +97,6 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Iss
   // --- Relationship rules ----------------------------------------------------
   const parents = new Map<string, string[]>();
   const assocClassUse = new Map<string, string[]>();
-  const genSets = new Map<string, UMLFlowEdge[]>();
   for (const e of edges) {
     const r = e.data;
     if (!r) continue;
@@ -105,14 +105,11 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Iss
     const t = byId.get(e.target);
     const sc = classifier(e.source);
     const tc = classifier(e.target);
-    const what = `${meta.label} ${sc?.name ?? s?.type ?? '?'} → ${tc?.name ?? t?.type ?? '?'}`;
+    const label = (n?: UMLFlowNode) => (!n ? '?' : n.type === 'note' ? 'note' : n.data.name || (n.type === 'element' ? elementMeta(n.data.kind).label.toLowerCase() : '?'));
+    const what = `${meta.label} ${label(s)} → ${label(t)}`;
 
-    const touchesNote = s?.type === 'note' || t?.type === 'note';
-    if (touchesNote && r.kind !== 'anchor') {
-      issues.push({ severity: 'error', message: `Notes can only be attached with a note anchor (${meta.label}).`, edgeId: e.id });
-    }
-    if (r.kind === 'anchor' && !touchesNote) {
-      issues.push({ severity: 'warning', message: 'A note anchor should connect a note to an element.', edgeId: e.id });
+    if (!allowedRelationshipKinds(diagram, { type: s?.type, data: s?.data }, { type: t?.type, data: t?.data }).includes(r.kind)) {
+      issues.push({ severity: 'error', message: `${what}: not possible between these elements in a ${diagramMeta(diagram).label.toLowerCase()}.`, edgeId: e.id });
     }
 
     if (r.kind === 'generalization') {
@@ -139,15 +136,6 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Iss
         issues.push({ severity: 'error', message: `${what}: the owner (whole) end of a composition must have an upper bound of at most 1.`, edgeId: e.id });
       }
     }
-    for (const [side, end] of [['source', r.source], ['target', r.target]] as const) {
-      const props = (end.properties ?? '').split(',').map(x => x.trim()).filter(Boolean);
-      if (props.includes('unique') && props.includes('nonunique')) {
-        issues.push({ severity: 'error', message: `${what}: ${side} end is both {unique} and {nonunique}.`, edgeId: e.id });
-      }
-      for (const p of props) {
-        if (/^(subsets|redefines)$/.test(p)) issues.push({ severity: 'warning', message: `${what}: {${p}} on the ${side} end needs a property name.`, edgeId: e.id });
-      }
-    }
     if (r.associationClassId) {
       const ac = byId.get(r.associationClassId);
       if (!meta.hasEnds) {
@@ -160,10 +148,6 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Iss
         assocClassUse.set(r.associationClassId, [...(assocClassUse.get(r.associationClassId) ?? []), e.id]);
       }
     }
-    if (r.kind === 'generalization' && r.generalizationSet?.name.trim()) {
-      const key = r.generalizationSet.name.trim();
-      genSets.set(key, [...(genSets.get(key) ?? []), e]);
-    }
   }
 
   for (const [classId, uses] of assocClassUse) {
@@ -171,18 +155,8 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Iss
       issues.push({ severity: 'error', message: `${classifier(classId)?.name ?? '?'} is the association class of ${uses.length} associations (an association class is one association).`, edgeId: uses[1] });
     }
   }
-  for (const [name, members] of genSets) {
-    const first = members[0].data!.generalizationSet!;
-    if (new Set(members.map(m => m.target)).size > 1) {
-      issues.push({ severity: 'warning', message: `Generalization set “${name}” spans different general classifiers.`, edgeId: members[0].id });
-    }
-    if (members.some(m => {
-      const g = m.data!.generalizationSet!;
-      return !!g.isCovering !== !!first.isCovering || !!g.isDisjoint !== !!first.isDisjoint || (g.powertype ?? '') !== (first.powertype ?? '');
-    })) {
-      issues.push({ severity: 'error', message: `Generalization set “${name}” has inconsistent constraints/powertype.`, edgeId: members[0].id });
-    }
-  }
+
+  issues.push(...behaviourRules(nodes, edges, diagram));
 
   // Classifier constraints
   for (const n of nodes) {
@@ -218,5 +192,52 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Iss
   };
   for (const id of parents.keys()) dfs(id, []);
 
+  return issues;
+}
+
+/** Rules for the elements of the non-class diagrams (activities, state machines, interactions, …). */
+function behaviourRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind): Issue[] {
+  const issues: Issue[] = [];
+  const elements = nodes.flatMap(n => (n.type === 'element' ? [{ id: n.id, d: n.data }] : []));
+  const out = (id: string) => edges.filter(e => e.source === id && e.data?.kind !== 'anchor');
+  const inc = (id: string) => edges.filter(e => e.target === id && e.data?.kind !== 'anchor');
+
+  for (const { id, d } of elements) {
+    const meta = elementMeta(d.kind);
+    if (meta.named && !d.name.trim() && d.kind !== 'partition') {
+      issues.push({ severity: 'warning', message: `A ${meta.label.toLowerCase()} has no name.`, nodeId: id });
+    }
+    if (d.kind === 'decision' && out(id).length > 1 && out(id).some(e => !e.data?.guard?.trim())) {
+      issues.push({ severity: 'warning', message: 'Every flow leaving a decision should have a [guard].', nodeId: id });
+    }
+    if (d.kind === 'initial' && diagram === 'stateMachine') {
+      if (out(id).length !== 1) issues.push({ severity: 'error', message: 'An initial pseudostate has exactly one outgoing transition.', nodeId: id });
+      if (out(id).some(e => e.data?.trigger?.trim() || e.data?.guard?.trim())) {
+        issues.push({ severity: 'error', message: 'The transition from the initial pseudostate cannot have a trigger or guard.', nodeId: id });
+      }
+    }
+    if ((d.kind === 'action' || d.kind === 'state') && inc(id).length === 0 && out(id).length === 0 && elements.length > 1) {
+      issues.push({ severity: 'warning', message: `${d.name || meta.label} is not connected.`, nodeId: id });
+    }
+    if (d.kind === 'timingLifeline') {
+      const states = new Set(bodyLines(d.body));
+      const unknown = parseTimeline(d.timeline).filter(s => !states.has(s.state)).map(s => s.state);
+      if (unknown.length) issues.push({ severity: 'error', message: `${d.name || 'Timing lifeline'}: unknown state ${[...new Set(unknown)].join(', ')} in the timeline.`, nodeId: id });
+    }
+  }
+  const initials = elements.filter(x => x.d.kind === 'initial');
+  if ((diagram === 'activity' || diagram === 'stateMachine' || diagram === 'interactionOverview') && elements.length > 0 && initials.length === 0) {
+    issues.push({ severity: 'warning', message: 'The diagram has no initial node.' });
+  }
+  if (diagram === 'stateMachine' && initials.length > 1) {
+    issues.push({ severity: 'warning', message: 'A region has at most one initial pseudostate.', nodeId: initials[1].id });
+  }
+  if (diagram === 'sequence' || diagram === 'communication') {
+    for (const e of edges) {
+      if (e.data?.kind === 'message' && !e.data.name?.trim() && e.data.messageSort !== 'reply' && e.data.messageSort !== 'createMessage') {
+        issues.push({ severity: 'warning', message: 'A message has no name.', edgeId: e.id });
+      }
+    }
+  }
   return issues;
 }

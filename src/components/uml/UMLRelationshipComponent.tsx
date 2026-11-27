@@ -1,23 +1,28 @@
-import { CheckBox, Field, LabelSmall, Radio, Select } from "..";
+import type { ReactNode } from "react";
+import { CheckBox, Field, Radio, Select } from "..";
 import type { UMLFlowEdge, UMLFlowNode } from "../../api/Storage";
+import StereotypeField from "../basic/StereotypeField";
 import {
-  RELATIONSHIP_KINDS, VISIBILITY_LABELS, relationshipMeta,
-  type UMLAssociationEnd, type UMLGeneralizationSet, type UMLNavigability, type UMLRelationship, type UMLVisibility,
+  DEPENDENCY_STEREOTYPE_INFO, MESSAGE_SORTS, VISIBILITY_LABELS, isAssociationLike, relationshipMeta,
+  type UMLAssociationEnd, type UMLMessageSort, type UMLNavigability, type UMLRelationship, type UMLVisibility,
 } from "../../api/Uml";
+import { allowedRelationshipKinds, diagramMeta, type DiagramKind } from "../../api/Diagrams";
 import { isValidMultiplicity } from "../../api/Validation";
+import { SwapIcon, TrashIcon } from "../basic/Icons";
 import PanelShell from "./PanelShell";
-import { dangerBtn, smallBtn } from "./panelUtils";
 
 type Props = {
   edge: UMLFlowEdge;
   nodes: UMLFlowNode[];
   update: (patch: Partial<UMLRelationship>) => void;
-  /** Updates the generalization set of this edge and keeps the other members of the set consistent. */
-  onUpdateGeneralizationSet: (gs: UMLGeneralizationSet | undefined) => void;
   onSwap: () => void;
   onDelete: () => void;
   onClose: () => void;
   onSelectNode: (id: string) => void;
+  usedStereotypes?: string[];
+  diagramKind: DiagramKind;
+  /** Moves a message one step earlier (-1) or later (+1) in the interaction. */
+  onMoveMessage?: (delta: -1 | 1) => void;
 };
 
 const NAV: { value: UMLNavigability; label: string }[] = [
@@ -33,33 +38,49 @@ const VIS: { value: UMLVisibility | ''; label: string }[] = [
 
 function name(n?: UMLFlowNode) {
   if (!n) return '?';
-  return n.type === 'note' ? 'Note' : n.data.name || '(unnamed)';
+  if (n.type === 'note') return 'Note';
+  return n.data.name || (n.type === 'element' ? n.data.kind : '') || '(unnamed)';
+}
+
+function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 border-t border-[var(--ui-border)] px-4 py-4">
+      <div className="flex flex-row items-baseline justify-between gap-2">
+        <div className="section-title min-w-0 truncate" title={title}>{title}</div>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
 }
 
 function EndEditor({ title, end, onChange, onSelect, ownerHint, oppositeName }: {
   title: string; end: UMLAssociationEnd; onChange: (e: UMLAssociationEnd) => void; onSelect: () => void; ownerHint?: string; oppositeName: string;
 }) {
   return (
-    <div className="flex flex-col rounded border border-gray-300 dark:border-gray-500 p-2">
-      <button type="button" className="text-left text-sm font-medium text-gray-800 dark:text-gray-100 hover:text-sky-500 cursor-pointer" onClick={onSelect}>
-        {title}
-      </button>
-      {ownerHint && <span className="text-xs text-gray-500 dark:text-gray-400">{ownerHint}</span>}
-      <div className="grid grid-cols-2 gap-x-2">
+    <Section title={title} aside={
+      <button type="button" className="text-xs text-[var(--ui-accent)] cursor-pointer hover:underline" onClick={onSelect}>Select element</button>
+    }>
+      {ownerHint && <p className="hint-text -mt-1">{ownerHint}</p>}
+      <div className="grid grid-cols-2 gap-2">
         <Field title="Role name" value={end.role} onChange={role => onChange({ ...end, role })} />
-        <Field title="Multiplicity" value={end.multiplicity} list="uml-multiplicities"
+        <Field title="Multiplicity" mono value={end.multiplicity} list="uml-multiplicities"
           invalid={!isValidMultiplicity(end.multiplicity)} onChange={multiplicity => onChange({ ...end, multiplicity })} />
         <Select<UMLNavigability> title="Navigability" value={end.navigability ?? 'unspecified'} options={NAV}
           onChange={navigability => onChange({ ...end, navigability })} />
         <Select<UMLVisibility | ''> title="Role visibility" value={end.visibility ?? ''} options={VIS}
           onChange={v => onChange({ ...end, visibility: v || undefined })} />
       </div>
-      <Field title="Properties (ordered, unique, subsets x, …)" value={end.properties} list="uml-end-properties"
-        onChange={properties => onChange({ ...end, properties })} />
-      <CheckBox title={`Owned by ${oppositeName} (• dot)`}
+      <div className="grid grid-cols-2 gap-x-3">
+        <CheckBox title="Ordered" notation="{ordered}" checked={!!end.isOrdered} onChange={isOrdered => onChange({ ...end, isOrdered })} />
+        <CheckBox title="Unique" notation="{unique}" checked={!!end.isUnique} onChange={isUnique => onChange({ ...end, isUnique })} />
+        <CheckBox title="Read only" notation="{readOnly}" checked={!!end.isReadOnly} onChange={isReadOnly => onChange({ ...end, isReadOnly })} />
+        <CheckBox title="ID" notation="{id}" checked={!!end.isID} onChange={isID => onChange({ ...end, isID })} />
+      </div>
+      <CheckBox title={`Owned by ${oppositeName}`} notation="• dot"
         hint="Ownership dot: this end is an attribute of the classifier at the other end"
         checked={!!end.ownedByOpposite} onChange={ownedByOpposite => onChange({ ...end, ownedByOpposite })} />
-    </div>
+    </Section>
   );
 }
 
@@ -71,78 +92,113 @@ export default function UMLRelationshipComponent(props: Props) {
   const target = props.nodes.find(n => n.id === props.edge.target);
   const isDependency = r.kind === 'dependency' || r.kind === 'usage';
   const classes = props.nodes.filter(n => n.type === 'class' && n.data.kind === 'class');
-  const gs = r.generalizationSet;
-  const setGs = (patch: Partial<UMLGeneralizationSet>) => {
-    const next = { name: '', ...gs, ...patch };
-    props.onUpdateGeneralizationSet(next.name.trim() || next.powertype?.trim() || next.isCovering || next.isDisjoint ? next : undefined);
-  };
+  const allowed = allowedRelationshipKinds(props.diagramKind, { type: source?.type, data: source?.data }, { type: target?.type, data: target?.data });
+  // Kinds offered: those of the diagram type (plus the current one, e.g. of an imported file).
+  const kinds = [...new Set([...diagramMeta(props.diagramKind).relationships, ...(r.kind === 'anchor' ? ['anchor' as const] : []), r.kind])].map(relationshipMeta);
+  const assocLike = isAssociationLike(r.kind);
+  const isFlow = r.kind === 'controlFlow' || r.kind === 'objectFlow';
+
+  const endChip = (id: string, n?: UMLFlowNode) => (
+    <button type="button" className="min-w-0 truncate rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2 py-1 text-left text-[13px] font-medium text-[var(--ui-text)] cursor-pointer hover:border-[var(--ui-border-strong)]"
+      title="Select element" onClick={() => props.onSelectNode(id)}>
+      {name(n)}
+    </button>
+  );
 
   const header = (
     <>
-      <div className="mt-1 text-sm text-gray-700 dark:text-gray-200">
-        <button type="button" className="underline cursor-pointer hover:text-sky-500" onClick={() => props.onSelectNode(props.edge.source)}>{name(source)}</button>
-        <span className="px-2">→</span>
-        <button type="button" className="underline cursor-pointer hover:text-sky-500" onClick={() => props.onSelectNode(props.edge.target)}>{name(target)}</button>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        {endChip(props.edge.source, source)}
+        <span className="text-[var(--ui-muted)]">→</span>
+        {endChip(props.edge.target, target)}
       </div>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{meta.description}</p>
-      <div className="flex flex-row gap-2 my-2">
-        <button type="button" className={`${smallBtn} grow`} onClick={props.onSwap}>Swap direction</button>
-        <button type="button" className={`${dangerBtn} grow`} onClick={props.onDelete}>Delete relationship</button>
-      </div>
+      <p className="hint-text">{meta.description}</p>
     </>
   );
 
   return (
-    <PanelShell title="Relationship" onClose={props.onClose} header={header}>
-      <div className="flex flex-col gap-2 overflow-y-auto min-h-0 bg-white dark:bg-[#3e3e3e] rounded border-2 border-sky-400 p-3 shadow">
-        <LabelSmall title="Kind" />
-        <div className="grid grid-cols-2">
-          {RELATIONSHIP_KINDS.map(k => (
-            <Radio key={k.kind} groupName={`kind-${props.edge.id}`} title={k.label} hint={k.description}
+    <PanelShell title="Relationship" subtitle={r.name?.trim() || meta.label} onClose={props.onClose} header={header}
+      actions={
+        <>
+          <button type="button" className="icon-btn" title="Swap direction" onClick={props.onSwap}><SwapIcon /></button>
+          <button type="button" className="icon-btn danger" title="Delete (Del)" onClick={props.onDelete}><TrashIcon /></button>
+        </>
+      }>
+      <Section title="Kind">
+        <div className="grid grid-cols-2 gap-x-3">
+          {kinds.map(k => (
+            <Radio key={k.kind} groupName={`kind-${props.edge.id}`} title={k.label}
+              hint={allowed.includes(k.kind) ? k.description : `${k.description} Not possible between these elements in StarUML.`}
+              disabled={!allowed.includes(k.kind) && r.kind !== k.kind}
               checked={r.kind === k.kind} onChange={() => props.update({ kind: k.kind })} />
           ))}
         </div>
-        {r.kind !== 'anchor' && (
-          <>
-            <Field title={meta.hasEnds ? 'Association name' : 'Name'} value={r.name} onChange={v => props.update({ name: v })} />
-            <Field title={isDependency ? `Stereotype (default «${meta.keyword ?? 'none'}»)` : 'Stereotype'}
-              value={r.stereotype} list="uml-dependency-stereotypes" onChange={stereotype => props.update({ stereotype })} />
-            <Field title="Constraint (shown as {…}, e.g. xor, ordered)" value={r.constraint} onChange={constraint => props.update({ constraint })} />
-          </>
-        )}
-        {r.kind === 'generalization' && (
-          <div className="flex flex-col rounded border border-gray-300 dark:border-gray-500 p-2">
-            <LabelSmall title="Generalization set (shared by generalizations with the same name and general classifier)" />
-            <div className="grid grid-cols-2 gap-x-2">
-              <Field title="Set name" value={gs?.name} list="uml-generalization-sets" onChange={name => setGs({ name })} />
-              <Field title="Powertype" value={gs?.powertype} list="uml-types" onChange={powertype => setGs({ powertype })} />
-              <CheckBox title="Complete" hint="{complete}: every instance of the general classifier is an instance of one of the specifics; otherwise {incomplete}"
-                checked={!!gs?.isCovering} onChange={isCovering => setGs({ isCovering })} />
-              <CheckBox title="Disjoint" hint="{disjoint}: an instance belongs to at most one specific; otherwise {overlapping}"
-                checked={!!gs?.isDisjoint} onChange={isDisjoint => setGs({ isDisjoint })} />
-            </div>
-          </div>
-        )}
-        {meta.hasEnds && (
-          <>
-            <div className="grid grid-cols-2">
-              <CheckBox title="Reading direction (▶)" checked={!!r.showReadingDirection}
-                onChange={showReadingDirection => props.update({ showReadingDirection })} />
-              <CheckBox title="Derived (/name)" checked={!!r.isDerived} onChange={isDerived => props.update({ isDerived })} />
-            </div>
-            <Select title="Association class (dashed line)" value={r.associationClassId ?? ''}
-              options={[{ value: '', label: 'None' }, ...classes.map(c => ({ value: c.id, label: name(c) }))]}
-              onChange={v => props.update({ associationClassId: v || undefined })} />
-            <EndEditor title={`Source end: ${name(source)}`} end={r.source} oppositeName={name(target)}
-              onSelect={() => props.onSelectNode(props.edge.source)}
-              onChange={sourceEnd => props.update({ source: sourceEnd })} />
-            <EndEditor title={`Target end: ${name(target)}`} end={r.target} oppositeName={name(source)}
-              ownerHint={r.kind === 'composition' ? 'Owner (whole) — upper bound of the multiplicity must be ≤ 1.' : r.kind === 'aggregation' ? 'Aggregate (whole).' : undefined}
-              onSelect={() => props.onSelectNode(props.edge.target)}
-              onChange={targetEnd => props.update({ target: targetEnd })} />
-          </>
-        )}
-      </div>
+      </Section>
+
+      {r.kind !== 'anchor' && (
+        <Section title="Labels">
+          {r.kind === 'transition' ? (
+            <>
+              <Field title="Trigger" mono value={r.trigger} placeholder="click" onChange={trigger => props.update({ trigger })} />
+              <div className="grid grid-cols-2 gap-2">
+                <Field title="Guard" mono value={r.guard} placeholder="valid" onChange={guard => props.update({ guard })} />
+                <Field title="Effect" mono value={r.effect} placeholder="save()" onChange={effect => props.update({ effect })} />
+              </div>
+              <p className="hint-text -mt-1">Shown as <code>trigger [guard] / effect</code>.</p>
+            </>
+          ) : r.kind === 'message' ? (
+            <>
+              <Field title="Message" mono value={r.name} placeholder="login(user, password)" onChange={v => props.update({ name: v })} />
+              <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                <Select<UMLMessageSort> title="Kind" value={r.messageSort ?? 'synchCall'} options={MESSAGE_SORTS}
+                  onChange={messageSort => props.update({ messageSort })} />
+                {props.onMoveMessage && (
+                  <div className="flex flex-row gap-1 pb-px">
+                    <button type="button" className="btn btn-secondary btn-sm" title="Earlier" onClick={() => props.onMoveMessage!(-1)}>Earlier</button>
+                    <button type="button" className="btn btn-secondary btn-sm" title="Later" onClick={() => props.onMoveMessage!(1)}>Later</button>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <Field title={assocLike ? 'Association name' : 'Name'} value={r.name} onChange={v => props.update({ name: v })} />
+              {(isFlow || r.kind === 'extend') && (
+                <Field title={r.kind === 'extend' ? 'Condition' : 'Guard'} mono value={r.guard} placeholder={r.kind === 'extend' ? 'cart not empty' : 'else'}
+                  onChange={guard => props.update({ guard })} />
+              )}
+            </>
+          )}
+          {r.kind !== 'message' && r.kind !== 'transition' && <div className="grid grid-cols-2 gap-2">
+            <StereotypeField value={r.stereotype} catalogue={isDependency ? DEPENDENCY_STEREOTYPE_INFO : []} used={props.usedStereotypes}
+              placeholder={isDependency && meta.keyword ? meta.keyword : undefined}
+              onChange={stereotype => props.update({ stereotype: stereotype || undefined })} />
+            <Field title="Constraint" mono value={r.constraint} placeholder="xor" onChange={constraint => props.update({ constraint })} />
+          </div>}
+          {assocLike && (
+            <CheckBox title="Derived" notation="/name" checked={!!r.isDerived} onChange={isDerived => props.update({ isDerived })} />
+          )}
+        </Section>
+      )}
+
+      {meta.hasEnds && (
+        <>
+          {assocLike && (
+            <Section title="Association class">
+              <Select title="Class (dashed line)" value={r.associationClassId ?? ''}
+                options={[{ value: '', label: 'None' }, ...classes.map(c => ({ value: c.id, label: name(c) }))]}
+                onChange={v => props.update({ associationClassId: v || undefined })} />
+            </Section>
+          )}
+          <EndEditor title={`Source end · ${name(source)}`} end={r.source} oppositeName={name(target)}
+            onSelect={() => props.onSelectNode(props.edge.source)}
+            onChange={sourceEnd => props.update({ source: sourceEnd })} />
+          <EndEditor title={`Target end · ${name(target)}`} end={r.target} oppositeName={name(source)}
+            ownerHint={r.kind === 'composition' ? 'Owner (whole). The upper bound of the multiplicity must be ≤ 1.' : r.kind === 'aggregation' ? 'Aggregate (whole).' : undefined}
+            onSelect={() => props.onSelectNode(props.edge.target)}
+            onChange={targetEnd => props.update({ target: targetEnd })} />
+        </>
+      )}
     </PanelShell>
   );
 }

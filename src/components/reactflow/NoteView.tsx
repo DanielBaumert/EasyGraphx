@@ -16,9 +16,7 @@ function NoteView({ data, selected }: NodeProps<NoteNode>) {
         <polygon points={`0,0 ${FOLD + 1},0 ${FOLD + 1},${FOLD + 1}`} fill="var(--uml-bg)" />
         <polygon points={`0.5,0.5 0.5,${FOLD + 0.5} ${FOLD + 0.5},${FOLD + 0.5}`} fill="var(--uml-note-bg)" stroke={line} strokeWidth={1} />
       </svg>
-      {data.text
-        ? (data.isConstraint ? `{${data.text.trim()}}` : data.text)
-        : <span className="opacity-50">{data.isConstraint ? '{ }' : 'empty note'}</span>}
+      {data.text || <span className="opacity-50">empty note</span>}
     </div>
   );
 }

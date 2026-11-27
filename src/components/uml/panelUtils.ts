@@ -6,5 +6,7 @@ export function move<T>(list: T[], index: number, delta: number): T[] {
   return copy;
 }
 
-export const smallBtn = "px-2 py-1 rounded border border-gray-300 dark:border-gray-500 text-xs font-medium text-gray-700 dark:text-white hover:bg-sky-500 hover:text-white cursor-pointer";
-export const dangerBtn = "px-2 py-1 rounded border border-gray-300 dark:border-gray-500 text-xs font-medium text-gray-700 dark:text-white hover:bg-red-500 hover:text-white cursor-pointer";
+export const smallBtn = "btn btn-secondary btn-sm";
+export const dangerBtn = "btn btn-danger btn-sm";
+/** Body of an inspector tab. */
+export const tabBody = "flex flex-col gap-2 px-4 py-3";

@@ -40,7 +40,7 @@ function UMLClassNode({ data, selected }: NodeProps<ClassNode>) {
 
   return (
     <div className={`uml-node relative min-w-36 rounded-[3px] border bg-[var(--uml-node-bg)] text-[var(--uml-text)] font-mono text-xs leading-5
-      ${selected ? 'border-[var(--uml-accent)] ring-2 ring-[var(--uml-accent)]/40' : 'border-[var(--uml-line)]'}`}>
+      ${selected ? 'border-[var(--uml-accent)] outline outline-1 outline-[var(--uml-accent)]' : 'border-[var(--uml-line)]'}`}>
       <ConnectHandles />
       {data.templateParameters?.trim() && (
         <div className="absolute -top-3 -right-4 border border-dashed border-[var(--uml-line)] bg-[var(--uml-node-bg)] px-1 leading-4 text-[11px] italic">

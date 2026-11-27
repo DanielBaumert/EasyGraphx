@@ -1,26 +1,32 @@
-import { CheckBox, LabelSmall } from "..";
-import { UMLVisibility, VISIBILITY_LABELS } from "../../api/Uml";
+import { UMLVisibility } from "../../api/Uml";
 
 type UMLAccessModifiersContainerProps = {
   value?: UMLVisibility;
   onChange: (visibility?: UMLVisibility) => void;
+  title?: string;
 };
 
-const ORDER: UMLVisibility[] = [UMLVisibility.Public, UMLVisibility.Private, UMLVisibility.Protected, UMLVisibility.Package];
+const OPTIONS: { value: UMLVisibility; label: string }[] = [
+  { value: UMLVisibility.Public, label: 'public' },
+  { value: UMLVisibility.Private, label: 'private' },
+  { value: UMLVisibility.Protected, label: 'protected' },
+  { value: UMLVisibility.Package, label: 'package' },
+];
 
-/** Visibility picker — clicking the active entry clears it (visibility unspecified). */
+/** Visibility picker as a segmented control — clicking the active entry clears it (visibility unspecified). */
 const UMLAccessModifiersContainer = (props: UMLAccessModifiersContainerProps) => (
-  <>
-    <LabelSmall title="Visibility" />
-    <div className="grid grid-cols-2 gap-x-3">
-      {ORDER.map(v => (
-        <CheckBox key={v}
-          title={VISIBILITY_LABELS[v]}
-          checked={props.value === v}
-          onChange={() => props.onChange(props.value === v ? undefined : v)} />
+  <div className="flex flex-col">
+    <span className="field-label">{props.title ?? 'Visibility'}</span>
+    <div className="seg" role="group" aria-label={props.title ?? 'Visibility'}>
+      {OPTIONS.map(o => (
+        <button key={o.value} type="button" className="seg-item" aria-pressed={props.value === o.value}
+          title={props.value === o.value ? 'Click again to leave the visibility unspecified' : undefined}
+          onClick={() => props.onChange(props.value === o.value ? undefined : o.value)}>
+          <span className="sym">{o.value}</span>{o.label}
+        </button>
       ))}
     </div>
-  </>
+  </div>
 );
 
 export default UMLAccessModifiersContainer;

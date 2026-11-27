@@ -3,6 +3,6 @@ type LabelProps = {
 };
 
 const Label = (props: LabelProps) =>
-  <label className=" text-sm font-medium text-gray-700 dark:text-white w-100-full select-none">{props.title}</label>;
+  <span className="text-sm font-semibold text-[var(--ui-text)] select-none">{props.title}</span>;
 
 export default Label;

@@ -1,14 +1,30 @@
 import type { Edge, Node } from '@xyflow/react';
 import {
   createAttribute, createClassifier, createConstraint, createLiteral, createOperation, createParameter, createRelationship,
-  newId, normalizeClassifier, normalizeRelationship,
-  type UMLClass, type UMLNote, type UMLPackage, type UMLRelationship, type UMLRelationshipKind,
+  elementMeta, newId, normalizeClassifier, normalizeElement, normalizeRelationship, objects,
+  type UMLClass, type UMLElement, type UMLNote, type UMLPackage, type UMLRelationship, type UMLRelationshipKind,
 } from './Uml';
+import { isDiagramKind, type DiagramKind } from './Diagrams';
 
 export type ClassNode = Node<UMLClass, 'class'>;
 export type NoteNode = Node<UMLNote, 'note'>;
 export type PackageNode = Node<UMLPackage, 'package'>;
-export type UMLFlowNode = ClassNode | NoteNode | PackageNode;
+export type ElementNode = Node<UMLElement, 'element'>;
+export type UMLFlowNode = ClassNode | NoteNode | PackageNode | ElementNode;
+
+/** Nodes with a user-set size (packages and resizable elements such as swimlanes or lifelines). */
+export const hasExplicitSize = (n: UMLFlowNode) => n.type === 'package' || (n.type === 'element' && !!elementMeta(n.data.kind).resizable);
+/** Nodes that own the nodes lying inside them (packages, system boundaries, swimlanes, nodes, components). */
+export const isContainerNode = (n: UMLFlowNode) => n.type === 'package' || (n.type === 'element' && !!elementMeta(n.data.kind).container);
+
+export function createElementNode(id: string, position: { x: number; y: number }, data: UMLElement): ElementNode {
+  const meta = elementMeta(data.kind);
+  return {
+    id, type: 'element', position, data,
+    ...(meta.resizable ? { width: meta.size.w, height: meta.size.h } : {}),
+    ...(meta.container || data.kind === 'fragment' ? { zIndex: -1 } : {}),
+  };
+}
 export type UMLFlowEdge = Edge<UMLRelationship, 'uml'>;
 
 export type Diagram = {
@@ -18,7 +34,31 @@ export type Diagram = {
   edges: UMLFlowEdge[];
 };
 
-const STORAGE_KEY = 'easygraphx.diagram.v2';
+/** Single-diagram autosave of earlier versions; migrated into a project on first load. */
+const LEGACY_STORAGE_KEY = 'easygraphx.diagram.v2';
+const PROJECT_KEY = 'easygraphx.project.v3';
+const MAX_DIAGRAMS = 200;
+
+/** One diagram (canvas) of a project. */
+export type DiagramPage = { id: string; name: string; kind: DiagramKind; nodes: UMLFlowNode[]; edges: UMLFlowEdge[] };
+
+/** A project is a list of class diagrams; `activeId` is the one open in the editor. */
+export type Project = { format: 'easygraphx'; version: 3; activeId: string; diagrams: DiagramPage[] };
+
+export function createPage(name: string, d: { nodes: UMLFlowNode[]; edges: UMLFlowEdge[] } = { nodes: [], edges: [] }, kind: DiagramKind = 'class'): DiagramPage {
+  return { id: newId('diagram'), name, kind, nodes: d.nodes, edges: d.edges };
+}
+
+export function singlePageProject(d: { nodes: UMLFlowNode[]; edges: UMLFlowEdge[] }, name = 'Main', kind: DiagramKind = 'class'): Project {
+  const page = createPage(name, d, kind);
+  return { format: 'easygraphx', version: 3, activeId: page.id, diagrams: [page] };
+}
+
+/** A name like "Diagram 3" that is not used yet. */
+export function nextDiagramName(pages: { name: string }[], base = 'Diagram'): string {
+  const names = new Set(pages.map(p => p.name));
+  for (let i = 1; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`;
+}
 
 export function makeEdge(source: string, target: string, kind: UMLRelationshipKind, partial: Partial<UMLRelationship> = {}): UMLFlowEdge {
   return { id: newId('edge'), source, target, type: 'uml', data: createRelationship(kind, partial) };
@@ -99,11 +139,11 @@ export function demoDiagram(): Diagram {
     version: 2,
     nodes: [shape, drawable, circle, polygon, point, color, fill, note],
     edges: [
-      makeEdge('circle', 'shape', 'generalization', { generalizationSet: { name: 'form', isCovering: false, isDisjoint: true } }),
-      makeEdge('polygon', 'shape', 'generalization', { generalizationSet: { name: 'form', isCovering: false, isDisjoint: true } }),
+      makeEdge('circle', 'shape', 'generalization'),
+      makeEdge('polygon', 'shape', 'generalization'),
       makeEdge('shape', 'drawable', 'realization'),
       makeEdge('point', 'polygon', 'composition', {
-        source: { role: 'vertices', multiplicity: '3..*', navigability: 'navigable', properties: 'ordered', ownedByOpposite: true },
+        source: { role: 'vertices', multiplicity: '3..*', navigability: 'navigable', isOrdered: true, ownedByOpposite: true },
         target: { multiplicity: '1' },
       }),
       makeEdge('shape', 'color', 'association', {
@@ -128,11 +168,20 @@ export function serialize(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Diagram {
     version: 2,
     nodes: nodes.map(n => ({
       id: n.id, type: n.type, position: n.position, data: n.data,
-      ...(n.type === 'package' ? { width: n.width ?? n.measured?.width, height: n.height ?? n.measured?.height, zIndex: -1 } : {}),
+      ...(hasExplicitSize(n) ? { width: n.width ?? n.measured?.width, height: n.height ?? n.measured?.height } : {}),
+      ...(n.zIndex !== undefined ? { zIndex: n.zIndex } : {}),
     }) as UMLFlowNode),
     edges: edges.map(e => ({ id: e.id, source: e.source, target: e.target, type: 'uml', data: e.data }) as UMLFlowEdge),
   };
 }
+
+export function serializeProject(p: Project): Project {
+  return {
+    format: 'easygraphx', version: 3, activeId: p.activeId,
+    diagrams: p.diagrams.map(d => ({ id: d.id, name: d.name, kind: d.kind, ...pick(serialize(d.nodes, d.edges)) })),
+  };
+}
+const pick = (d: Diagram) => ({ nodes: d.nodes, edges: d.edges });
 
 type Loose = Record<string, unknown>;
 
@@ -152,61 +201,112 @@ const LEGACY_RELATIONSHIPS: Record<string, Partial<UMLRelationship> & { kind: UM
   'Generalization': { kind: 'generalization' },
 };
 
+// Imported files are untrusted: keep coordinates and sizes finite and within a sane range
+// (an absurd package size would otherwise make the PNG export allocate a gigantic canvas).
+const MAX_COORD = 1_000_000;
+export const coord = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? Math.max(-MAX_COORD, Math.min(MAX_COORD, n)) : 0; };
+export const size = (v: unknown, fallback: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.max(4, Math.min(20_000, n)) : fallback; };
+
+/** Returns `id` if it is a non-empty string not used yet, otherwise a fresh id. Records the result in `used`. */
+export function uniqueId(id: unknown, used: Set<string>, prefix: string): string {
+  const result = typeof id === 'string' && id && !used.has(id) ? id : newId(prefix);
+  used.add(result);
+  return result;
+}
+
 /** Import the JSON produced by the earlier SolidJS version ({ classes, relationships }). */
 function fromLegacy(json: Loose): Diagram {
-  const classes = Array.isArray(json.classes) ? (json.classes as Loose[]) : [];
-  const rels = Array.isArray(json.relationships) ? (json.relationships as Loose[]) : [];
+  const classes = objects(json.classes);
+  const rels = objects(json.relationships);
+  const usedNodeIds = new Set<string>();
   const nodes: ClassNode[] = classes.map(c => ({
-    id: typeof c.uuid === 'string' ? c.uuid : newId('class'),
+    id: uniqueId(c.uuid, usedNodeIds, 'class'),
     type: 'class',
-    position: { x: Number(c.x) || 0, y: Number(c.y) || 0 },
+    position: { x: coord(c.x), y: coord(c.y) },
     data: normalizeClassifier(c),
   }));
   const ids = new Set(nodes.map(n => n.id));
+  const usedEdgeIds = new Set<string>();
   const edges: UMLFlowEdge[] = rels
     .filter(r => typeof r.children === 'string' && typeof r.parent === 'string' && ids.has(r.children) && ids.has(r.parent))
     .map(r => {
-      const { kind, ...rest } = LEGACY_RELATIONSHIPS[String(r.type)] ?? { kind: 'association' as const };
+      const type = String(r.type);
+      const { kind, ...rest } = Object.hasOwn(LEGACY_RELATIONSHIPS, type) ? LEGACY_RELATIONSHIPS[type] : { kind: 'association' as const };
       const e = makeEdge(r.children as string, r.parent as string, kind, rest);
-      return { ...e, id: typeof r.uuid === 'string' ? r.uuid : e.id, data: normalizeRelationship(e.data as unknown as Loose) };
+      return { ...e, id: uniqueId(r.uuid, usedEdgeIds, 'edge'), data: normalizeRelationship(e.data) };
     });
   return { format: 'easygraphx', version: 2, nodes, edges };
 }
 
+/** Older files could show a note "as constraint"; StarUML has no such flag, so the braces become part of the text. */
+function noteText(data: Loose): string {
+  const text = typeof data.text === 'string' ? data.text : '';
+  return data.isConstraint === true && text.trim() ? `{${text.trim()}}` : text;
+}
+
 export function parseDiagram(text: string): Diagram {
   const json = JSON.parse(text) as Loose;
-  if (!json || typeof json !== 'object') throw new Error('Not a diagram file.');
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('Not a diagram file.');
+  return diagramFromJson(json);
+}
+
+/** Reads an EasyGraphx file: a project (version 3) or a single diagram of an older version. */
+export function parseProject(text: string): Project {
+  const json = JSON.parse(text) as Loose;
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('Not a diagram file.');
+  if (!Array.isArray(json.diagrams)) return singlePageProject(diagramFromJson(json));
+  const used = new Set<string>();
+  const diagrams = objects(json.diagrams).slice(0, MAX_DIAGRAMS).map((d, i) => ({
+    id: uniqueId(d.id, used, 'diagram'),
+    kind: isDiagramKind(d.kind) ? d.kind : 'class' as DiagramKind,
+    name: typeof d.name === 'string' && d.name.trim() ? d.name.slice(0, 200) : `Diagram ${i + 1}`,
+    // A damaged entry becomes an empty diagram instead of failing the whole project.
+    ...pick(diagramFromJson({ ...d, nodes: Array.isArray(d.nodes) ? d.nodes : [], edges: Array.isArray(d.edges) ? d.edges : [] })),
+  }));
+  if (diagrams.length === 0) throw new Error('The project contains no diagrams.');
+  const activeId = diagrams.some(d => d.id === json.activeId) ? json.activeId as string : diagrams[0].id;
+  return { format: 'easygraphx', version: 3, activeId, diagrams };
+}
+
+function diagramFromJson(json: Loose): Diagram {
   if (Array.isArray(json.classes)) return fromLegacy(json);
   if (!Array.isArray(json.nodes) || !Array.isArray(json.edges)) throw new Error('File contains no nodes/edges.');
 
   const nodes: UMLFlowNode[] = [];
-  for (const raw of json.nodes as Loose[]) {
-    const id = typeof raw.id === 'string' ? raw.id : newId('node');
-    const p = (raw.position ?? {}) as Loose;
-    const position = { x: Number(p.x) || 0, y: Number(p.y) || 0 };
-    const data = (raw.data ?? {}) as Loose;
+  const usedNodeIds = new Set<string>();
+  for (const raw of objects(json.nodes)) {
+    const id = uniqueId(raw.id, usedNodeIds, 'node');
+    const p = objects([raw.position])[0] ?? {};
+    const position = { x: coord(p.x), y: coord(p.y) };
+    const data = objects([raw.data])[0] ?? {};
     if (raw.type === 'note') {
-      nodes.push({ id, type: 'note', position, data: { __type__: 'note', text: String(data.text ?? ''), isConstraint: data.isConstraint === true || undefined } });
+      nodes.push({ id, type: 'note', position, data: { __type__: 'note', text: noteText(data) } });
     } else if (raw.type === 'package') {
       nodes.push({
         id, type: 'package', position, zIndex: -1,
-        width: Number(raw.width) || 400, height: Number(raw.height) || 300,
+        width: size(raw.width, 400), height: size(raw.height, 300),
         data: { __type__: 'package', name: String(data.name ?? 'package'), stereotypes: typeof data.stereotypes === 'string' ? data.stereotypes : undefined },
       });
+    } else if (raw.type === 'element') {
+      const el = normalizeElement(data);
+      const node = createElementNode(id, position, el);
+      if (node.width !== undefined) { node.width = size(raw.width, node.width); node.height = size(raw.height, node.height!); }
+      nodes.push(node);
     } else {
       nodes.push({ id, type: 'class', position, data: normalizeClassifier(data) });
     }
   }
   const ids = new Set(nodes.map(n => n.id));
   const classIds = new Set(nodes.filter(n => n.type === 'class').map(n => n.id));
-  const edges: UMLFlowEdge[] = (json.edges as Loose[])
+  const usedEdgeIds = new Set<string>();
+  const edges: UMLFlowEdge[] = objects(json.edges)
     .filter(e => typeof e.source === 'string' && typeof e.target === 'string' && ids.has(e.source) && ids.has(e.target))
     .map(e => ({
-      id: typeof e.id === 'string' ? e.id : newId('edge'),
+      id: uniqueId(e.id, usedEdgeIds, 'edge'),
       source: e.source as string,
       target: e.target as string,
       type: 'uml' as const,
-      data: normalizeRelationship(e.data as Loose),
+      data: normalizeRelationship(e.data),
     }))
     .map(e => (e.data.associationClassId && !classIds.has(e.data.associationClassId)
       ? { ...e, data: { ...e.data, associationClassId: undefined } }
@@ -218,22 +318,24 @@ export function parseDiagram(text: string): Diagram {
 // Browser persistence
 // ---------------------------------------------------------------------------
 
-export function loadFromLocalStorage(): Diagram | undefined {
+export function loadProjectFromLocalStorage(): Project | undefined {
   try {
-    const text = localStorage.getItem(STORAGE_KEY);
-    return text ? parseDiagram(text) : undefined;
+    const text = localStorage.getItem(PROJECT_KEY);
+    if (text) return parseProject(text);
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    return legacy ? singlePageProject(parseDiagram(legacy)) : undefined;
   } catch (err) {
-    console.warn('Could not restore diagram from localStorage', err);
+    console.warn('Could not restore the project from localStorage', err);
     return undefined;
   }
 }
 
-/** Persist an already serialised diagram (see `serialize`). */
-export function saveSnapshot(json: string) {
+export function saveProjectToLocalStorage(p: Project) {
   try {
-    localStorage.setItem(STORAGE_KEY, json);
+    localStorage.setItem(PROJECT_KEY, JSON.stringify(serializeProject(p)));
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch (err) {
-    console.warn('Could not save diagram to localStorage', err);
+    console.warn('Could not save the project to localStorage', err);
   }
 }
 
@@ -245,21 +347,28 @@ export function downloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function downloadDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], filename = 'diagram.json') {
-  const blob = new Blob([JSON.stringify(serialize(nodes, edges), null, 2)], { type: 'application/json;charset=utf-8' });
+export function downloadProject(p: Project, filename = 'project.json') {
+  const blob = new Blob([JSON.stringify(serializeProject(p), null, 2)], { type: 'application/json;charset=utf-8' });
   downloadBlob(blob, filename);
 }
 
-export function pickDiagramFile(): Promise<Diagram> {
+/** A file name made from a user-chosen name: no path separators or control characters. */
+export function safeFileName(name: string, ext: string): string {
+  const base = [...name].map(ch => (ch.charCodeAt(0) < 32 ? '_' : ch)).join('').replace(/[\\/:*?"<>|]+/g, '_').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80);
+  return `${base || 'diagram'}.${ext}`;
+}
+
+/** Opens a file picker. `parse` turns the file text into the result. */
+export function pickDiagramFile<T>(parse: (text: string) => T): Promise<T> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'application/json,.json';
+    input.accept = 'application/json,.json,.mdj';
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
       if (!file) return reject(new Error('No file selected.'));
       try {
-        resolve(parseDiagram(await file.text()));
+        resolve(parse(await file.text()));
       } catch (err) {
         reject(err);
       }

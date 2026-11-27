@@ -4,7 +4,20 @@ import { Position, type InternalNode, type Node } from '@xyflow/react';
 export type GeometryNode = {
   measured: { width?: number; height?: number };
   internals: { positionAbsolute: { x: number; y: number } };
+  type?: string;
+  data?: unknown;
 };
+
+const ELLIPSES = new Set(['useCase', 'initial', 'final', 'flowFinal', 'junction', 'history', 'collaboration']);
+const DIAMONDS = new Set(['decision']);
+
+/** Outline used for edge end points: ellipse (use case, round control nodes), diamond (decision) or rectangle. */
+function outline(node: GeometryNode): 'ellipse' | 'diamond' | 'rect' {
+  const kind = node.type === 'element' ? (node.data as { kind?: string } | undefined)?.kind : undefined;
+  if (kind && ELLIPSES.has(kind)) return 'ellipse';
+  if (kind && DIAMONDS.has(kind)) return 'diamond';
+  return 'rect';
+}
 
 export type XY = { x: number; y: number };
 
@@ -32,6 +45,16 @@ export function getNodeIntersection(intersectionNode: GeometryNode, targetNode: 
   const x2 = pos.x + w;
   const y2 = pos.y + h;
   const { x: x1, y: y1 } = getNodeCenter(targetNode);
+
+  const shape = outline(intersectionNode);
+  if (shape !== 'rect') {
+    const dx = x1 - x2;
+    const dy = y1 - y2;
+    if (dx === 0 && dy === 0) return { x: x2, y: y2 };
+    // Scale the direction vector onto the outline: ellipse (x/a)²+(y/b)²=1, diamond |x|/a+|y|/b=1.
+    const t = shape === 'ellipse' ? 1 / Math.hypot(dx / w, dy / h) : 1 / (Math.abs(dx) / w + Math.abs(dy) / h);
+    return { x: x2 + dx * t, y: y2 + dy * t };
+  }
 
   const xx1 = (x1 - x2) / (2 * w) - (y1 - y2) / (2 * h);
   const yy1 = (x1 - x2) / (2 * w) + (y1 - y2) / (2 * h);

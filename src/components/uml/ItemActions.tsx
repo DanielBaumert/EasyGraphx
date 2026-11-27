@@ -1,17 +1,18 @@
+import { ArrowDown, ArrowUp, TrashIcon } from "../basic/Icons";
+
 type ItemActionsProps = {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onDelete: () => void;
 };
 
-const btn = "px-2 py-0.5 rounded border border-gray-300 dark:border-gray-500 text-xs text-gray-700 dark:text-white cursor-pointer disabled:opacity-30 disabled:cursor-default";
-
+/** Move/delete buttons shown in the header row of a list item. */
 export default function ItemActions(props: ItemActionsProps) {
   return (
-    <div className="flex flex-row gap-1 mt-2">
-      <button type="button" className={`${btn} hover:bg-sky-500 hover:text-white`} disabled={!props.onMoveUp} onClick={props.onMoveUp} title="Move up">↑</button>
-      <button type="button" className={`${btn} hover:bg-sky-500 hover:text-white`} disabled={!props.onMoveDown} onClick={props.onMoveDown} title="Move down">↓</button>
-      <button type="button" className={`${btn} grow hover:bg-red-500 hover:text-white`} onClick={props.onDelete}>Delete</button>
-    </div>
+    <>
+      <button type="button" className="icon-btn" disabled={!props.onMoveUp} onClick={props.onMoveUp} title="Move up"><ArrowUp size={14} /></button>
+      <button type="button" className="icon-btn" disabled={!props.onMoveDown} onClick={props.onMoveDown} title="Move down"><ArrowDown size={14} /></button>
+      <button type="button" className="icon-btn danger" onClick={props.onDelete} title="Delete"><TrashIcon size={14} /></button>
+    </>
   );
 }

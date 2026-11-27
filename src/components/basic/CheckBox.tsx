@@ -1,21 +1,30 @@
-import { useId } from 'react';
+import type { ReactNode } from 'react';
 
 type CheckBoxProps = {
   title: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   hint?: string;
+  /** UML notation the option produces, shown muted on the right, e.g. "{abstract}". */
+  notation?: ReactNode;
+  disabled?: boolean;
 };
 
+const Tick = () => (
+  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={1.75}
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m2 5.25 2 2L8 3" />
+  </svg>
+);
+
 export default function CheckBox(props: CheckBoxProps) {
-  const id = useId();
   return (
-    <div className="flex items-center p-1 rounded hover:shadow dark:hover:bg-[#333333] group cursor-pointer" title={props.hint}>
-      <input
-        id={id}
-        className="w-3.5 h-3.5 accent-sky-500 cursor-pointer"
-        onChange={e => props.onChange(e.currentTarget.checked)} type="checkbox" checked={props.checked} />
-      <label htmlFor={id} className="pl-2 text-sm text-gray-900 dark:text-white w-full select-none cursor-pointer">{props.title}</label>
-    </div>
+    <label className="check" title={props.hint}>
+      <input type="checkbox" checked={props.checked} disabled={props.disabled}
+        onChange={e => props.onChange(e.currentTarget.checked)} />
+      <span className="check-box" aria-hidden="true"><Tick /></span>
+      <span className={props.notation !== undefined ? 'shrink-0' : 'min-w-0 truncate'}>{props.title}</span>
+      {props.notation !== undefined && <span className="check-notation">{props.notation}</span>}
+    </label>
   );
 }

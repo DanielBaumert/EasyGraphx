@@ -30,6 +30,14 @@ function MarkerSet({ suffix, stroke }: { suffix: string; stroke: string }) {
       <marker id={`${MARKER.cross}${suffix}`} viewBox="0 0 20 20" refX={34} refY={10} markerWidth={10} markerHeight={10} {...common}>
         <path d="M 4 4 L 16 16 M 4 16 L 16 4" fill="none" stroke={stroke} strokeWidth={2.4} strokeLinecap="round" />
       </marker>
+      {/* Filled arrow head: synchronous message */}
+      <marker id={`${MARKER.arrowFilled}${suffix}`} viewBox="0 0 20 20" refX={19} refY={10} markerWidth={13} markerHeight={13} {...common}>
+        <path d="M 1 3 L 19 10 L 1 17 Z" fill={stroke} stroke={stroke} strokeWidth={1.5} strokeLinejoin="round" />
+      </marker>
+      {/* Filled triangle: extension (stereotype → metaclass) */}
+      <marker id={`${MARKER.triangleFilled}${suffix}`} viewBox="0 0 20 20" refX={20} refY={10} markerWidth={16} markerHeight={16} {...common}>
+        <path d="M 1 1 L 20 10 L 1 19 Z" fill={stroke} stroke={stroke} strokeWidth={1.5} />
+      </marker>
       {/* Circle-plus: containment / nesting (at the owner) */}
       <marker id={`${MARKER.containment}${suffix}`} viewBox="0 0 20 20" refX={19} refY={10} markerWidth={16} markerHeight={16} {...common}>
         <circle cx={10} cy={10} r={8.5} fill="var(--uml-bg)" stroke={stroke} strokeWidth={1.5} />
