@@ -91,6 +91,8 @@ export type UMLOperation = {
   isStatic?: boolean;
   isAbstract?: boolean;
   isQuery?: boolean;
+  /** Id of the structogram or the flowchart start terminal that implements the operation (code generation). */
+  implementation?: string;
 };
 
 export type UMLEnumerationLiteral = {
@@ -154,7 +156,74 @@ export type UMLElementKind =
   // interactions
   | 'lifeline' | 'fragment' | 'interactionUse' | 'timingLifeline'
   // profile
-  | 'stereotype' | 'metaclass';
+  | 'stereotype' | 'metaclass'
+  // program flowchart (PAP, DIN 66001)
+  | 'terminator' | 'process' | 'branch' | 'io' | 'subroutine' | 'connector' | 'loopStart' | 'loopEnd'
+  // Nassi-Shneiderman structogram (DIN 66261)
+  | 'structogram'
+  // entity-relationship model (Chen notation)
+  | 'entity' | 'erRelationship' | 'erAttribute';
+
+// ---------------------------------------------------------------------------
+// Structogram (Nassi-Shneiderman diagram, DIN 66261)
+// ---------------------------------------------------------------------------
+
+export type NSKind = 'statement' | 'call' | 'break' | 'if' | 'switch' | 'while' | 'for' | 'doWhile' | 'loop' | 'parallel';
+
+/** A sequence inside a compound block: then/else of an if, one case, a loop body, a parallel branch. */
+export type NSBranch = { id: string; label: string; blocks: NSBlock[] };
+
+/** One block. `text` is the statement, condition, case expression or loop header. */
+export type NSBlock = { id: string; type: NSKind; text: string; branches?: NSBranch[] };
+
+export const NS_KINDS: { type: NSKind; label: string; placeholder: string; description: string }[] = [
+  { type: 'statement', label: 'Statement', placeholder: 'x := x + 1', description: 'A single step (Anweisung).' },
+  { type: 'call', label: 'Subroutine call', placeholder: 'sort(list)', description: 'Calls another structogram (Unterprogrammaufruf).' },
+  { type: 'if', label: 'If / else', placeholder: 'x > 0', description: 'Two-way branch on a condition (Verzweigung).' },
+  { type: 'switch', label: 'Case selection', placeholder: 'choice', description: 'Branches on the value of an expression (Fallauswahl).' },
+  { type: 'while', label: 'While loop (pre-test)', placeholder: 'while i < n', description: 'Checks the condition before each pass (kopfgesteuert).' },
+  { type: 'for', label: 'Counting loop', placeholder: 'for i := 1 to n', description: 'Repeats for a range of values (Zählschleife).' },
+  { type: 'doWhile', label: 'Do-while loop (post-test)', placeholder: 'until i >= n', description: 'Checks the condition after each pass (fußgesteuert).' },
+  { type: 'loop', label: 'Endless loop', placeholder: '', description: 'Repeats until an exit block leaves it (Endlosschleife).' },
+  { type: 'break', label: 'Exit', placeholder: 'exit loop', description: 'Leaves the enclosing loop or block (Aussprung).' },
+  { type: 'parallel', label: 'Parallel', placeholder: '', description: 'Branches that run concurrently (Parallelverarbeitung).' },
+];
+export const nsMeta = (type: NSKind) => NS_KINDS.find(k => k.type === type) ?? NS_KINDS[0];
+
+const nsBranch = (label = '', blocks: NSBlock[] = []): NSBranch => ({ id: newId('nsb'), label, blocks });
+
+/** A new block of the given type with the branches its shape needs. */
+export function createNSBlock(type: NSKind, text?: string): NSBlock {
+  const block: NSBlock = { id: newId('ns'), type, text: text ?? '' };
+  switch (type) {
+    case 'if': block.branches = [nsBranch('yes'), nsBranch('no')]; break;
+    case 'switch': block.branches = [nsBranch('1'), nsBranch('2'), nsBranch('else')]; break;
+    case 'parallel': block.branches = [nsBranch(), nsBranch()]; break;
+    case 'while': case 'for': case 'doWhile': case 'loop': block.branches = [nsBranch()]; break;
+  }
+  return block;
+}
+
+/** Changes the type of a block, keeping its text and as much of its content as fits the new shape. */
+export function changeNSType(b: NSBlock, type: NSKind): NSBlock {
+  const fresh = createNSBlock(type, b.text);
+  const old = b.branches ?? [];
+  if (fresh.branches) {
+    fresh.branches = fresh.branches.map((br, i) => (old[i] ? { ...br, blocks: old[i].blocks, label: type === b.type ? old[i].label : br.label } : br));
+    // Content of surplus branches is appended to the last one rather than lost.
+    const rest = old.slice(fresh.branches.length).flatMap(x => x.blocks);
+    if (rest.length) fresh.branches[fresh.branches.length - 1].blocks.push(...rest);
+  }
+  return { ...fresh, id: b.id };
+}
+
+/** Deep copy with fresh ids (duplicate a structogram or a block). */
+export function cloneNSBlocks(blocks: NSBlock[]): NSBlock[] {
+  return blocks.map(b => ({
+    ...b, id: newId('ns'),
+    branches: b.branches?.map(br => ({ ...br, id: newId('nsb'), blocks: cloneNSBlocks(br.blocks) })),
+  }));
+}
 
 export const INTERACTION_OPERATORS = ['alt', 'opt', 'loop', 'par', 'break', 'critical', 'neg', 'strict', 'seq', 'ignore', 'consider', 'assert'] as const;
 export type UMLInteractionOperator = (typeof INTERACTION_OPERATORS)[number];
@@ -182,6 +251,16 @@ export type UMLElement = {
   /** Fork/join bar and partitions: vertical instead of horizontal. */
   isVertical?: boolean;
   isAbstract?: boolean;
+  /** Structogram: the top-level sequence. */
+  blocks?: NSBlock[];
+  /** ER: weak entity / identifying relationship (double border). */
+  isWeak?: boolean;
+  /** ER attribute: (part of the) primary key, underlined; partial key of a weak entity, dashed underline. */
+  isKey?: boolean;
+  /** ER attribute: multi-valued (double ellipse). */
+  isMultivalued?: boolean;
+  /** ER attribute: derived (dashed ellipse). */
+  isDerived?: boolean;
 };
 
 export type UMLNodeData = UMLClass | UMLNote | UMLPackage | UMLElement;
@@ -237,6 +316,18 @@ export const ELEMENT_KINDS: ElementMeta[] = [
   { kind: 'timingLifeline', label: 'Timing lifeline', size: { w: 520, h: 120 }, resizable: true, named: true, typed: true, bodyLabel: 'States (top to bottom)', bodyPlaceholder: 'Idle\nBusy\nOff', description: 'The states of a participant over time.' },
   { kind: 'stereotype', label: 'Stereotype', size: { w: 160, h: 70 }, named: true, classifier: true, bodyLabel: 'Tag definitions', bodyPlaceholder: 'author : String', description: 'Extends a metaclass with new properties.' },
   { kind: 'metaclass', label: 'Metaclass', size: { w: 160, h: 56 }, named: true, description: 'A UML metaclass that a stereotype extends, e.g. Class.' },
+  { kind: 'terminator', label: 'Terminal (start / end)', size: { w: 140, h: 44 }, named: true, description: 'Start or end of the program (Grenzstelle).' },
+  { kind: 'process', label: 'Operation', size: { w: 160, h: 52 }, named: true, description: 'A processing step (Operation).' },
+  { kind: 'branch', label: 'Decision', size: { w: 170, h: 84 }, resizable: true, named: true, description: 'Branches on a condition; label the outgoing lines (Verzweigung).' },
+  { kind: 'io', label: 'Input / output', size: { w: 170, h: 52 }, named: true, description: 'Reads input or writes output (Ein-/Ausgabe).' },
+  { kind: 'subroutine', label: 'Subroutine', size: { w: 170, h: 52 }, named: true, description: 'Runs a subroutine defined elsewhere (Unterprogramm).' },
+  { kind: 'connector', label: 'Connector', size: { w: 34, h: 34 }, named: true, description: 'Continues the flow at the connector with the same label (Übergangsstelle).' },
+  { kind: 'loopStart', label: 'Loop start', size: { w: 170, h: 52 }, named: true, description: 'Begins a loop; name it and state the condition (Schleifenbegrenzung Anfang).' },
+  { kind: 'loopEnd', label: 'Loop end', size: { w: 170, h: 52 }, named: true, description: 'Ends the loop with the same name (Schleifenbegrenzung Ende).' },
+  { kind: 'entity', label: 'Entity', size: { w: 140, h: 52 }, named: true, description: 'A thing the data is about; becomes a table (Entitätstyp).' },
+  { kind: 'erRelationship', label: 'Relationship', size: { w: 150, h: 80 }, resizable: true, named: true, description: 'Connects entities; write the cardinalities on its lines (Beziehungstyp).' },
+  { kind: 'erAttribute', label: 'Attribute', size: { w: 120, h: 44 }, named: true, typed: true, description: 'A property of an entity or relationship; underline the key (Attribut).' },
+  { kind: 'structogram', label: 'Structogram', size: { w: 440, h: 0 }, resizable: true, named: true, description: 'A Nassi-Shneiderman diagram. Edit its blocks in the outline on the right or click a block.' },
 ];
 
 export function elementMeta(kind: UMLElementKind): ElementMeta {
@@ -252,6 +343,10 @@ export function createElement(kind: UMLElementKind, partial: Partial<UMLElement>
     object: { name: 'obj', type: 'Class' }, lifeline: { name: 'a', type: 'A' }, fragment: { operator: 'alt', body: 'condition\nelse' },
     interactionUse: { name: 'Interaction' }, timingLifeline: { name: 'object', body: 'Idle\nBusy', timeline: 'Idle 120, Busy 160, Idle 200' },
     stereotype: { name: 'Stereotype' }, metaclass: { name: 'Class' },
+    terminator: { name: 'Start' }, process: { name: 'Operation' }, branch: { name: 'Condition?' }, io: { name: 'Input x' },
+    subroutine: { name: 'Subroutine' }, connector: { name: 'A' }, loopStart: { name: 'Loop' }, loopEnd: { name: 'Loop' },
+    structogram: { name: 'Program', blocks: [createNSBlock('statement', 'Statement')] },
+    entity: { name: 'Entity' }, erRelationship: { name: 'has' }, erAttribute: { name: 'attribute' },
   };
   return { __type__: 'element', kind, name: '', ...defaults[kind], ...partial };
 }
@@ -309,7 +404,11 @@ export type UMLRelationshipKind =
   | 'connector'
   | 'deployment'
   | 'communicationPath'
-  | 'extension';
+  | 'extension'
+  // program flowchart
+  | 'flow'
+  // entity-relationship model
+  | 'erLink';
 
 export type UMLMessageSort = 'synchCall' | 'asynchCall' | 'reply' | 'createMessage' | 'deleteMessage';
 export const MESSAGE_SORTS: { value: UMLMessageSort; label: string }[] = [
@@ -360,6 +459,8 @@ export type UMLRelationship = {
   messageSort?: UMLMessageSort;
   /** Position of a message in the interaction; messages are drawn top to bottom by it. */
   order?: number;
+  /** ER line between an entity and a relationship: total participation (double line). The cardinality is the `name`. */
+  isTotal?: boolean;
   source: UMLAssociationEnd;
   target: UMLAssociationEnd;
 };
@@ -400,6 +501,8 @@ export const RELATIONSHIP_KINDS: RelationshipMeta[] = [
   { kind: 'deployment', label: 'Deployment', description: 'The artifact (source) is deployed on the node (target).', dashed: true, keyword: 'deploy', hasEnds: false },
   { kind: 'communicationPath', label: 'Communication path', description: 'Nodes can exchange signals and messages.', dashed: false, hasEnds: true },
   { kind: 'extension', label: 'Extension', description: 'The stereotype (source) extends the metaclass (target).', dashed: false, hasEnds: false },
+  { kind: 'erLink', label: 'ER line', description: 'Connects an entity with a relationship (write the cardinality: 1, n, m) or an attribute with its owner.', dashed: false, hasEnds: false },
+  { kind: 'flow', label: 'Flow line', description: 'Order of execution; label the lines leaving a decision (Ablauflinie).', dashed: false, hasEnds: false },
 ];
 
 /** Relationship kinds whose ends carry role names and multiplicities. Only associations take association classes. */
@@ -537,7 +640,18 @@ function formatMultiplicity(m?: string): string {
   return v.startsWith('[') ? v : `[${v}]`;
 }
 
-export function attributeToString(a: UMLAttribute): string {
+/**
+ * Level of detail of a class diagram: OOA (analysis: the domain, without visibility, types, parameters,
+ * navigability) or OOD (design: everything needed for implementation).
+ */
+export type ClassLevel = 'ooa' | 'ood';
+
+/** `analysis`: the OOA form, name (and multiplicity) only. */
+export function attributeToString(a: UMLAttribute, analysis = false): string {
+  if (analysis) {
+    const m = formatMultiplicity(a.multiplicity);
+    return `${a.isDerived ? '/' : ''}${a.name}${m ? ` ${m}` : ''}`;
+  }
   const parts: string[] = [];
   if (a.visibility) parts.push(a.visibility, ' ');
   if (a.isDerived) parts.push('/');
@@ -562,7 +676,8 @@ export function parameterToString(p: UMLParameter): string {
   return parts.join('');
 }
 
-export function operationToString(o: UMLOperation): string {
+export function operationToString(o: UMLOperation, analysis = false): string {
+  if (analysis) return `${o.name}()`;
   const parts: string[] = [];
   if (o.visibility) parts.push(o.visibility, ' ');
   parts.push(o.name, '(', o.parameters.filter(p => p.direction !== 'return').map(parameterToString).join(', '), ')');
@@ -701,6 +816,7 @@ export function normalizeClassifier(raw: Loose): UMLClass {
       isStatic: bool(o.isStatic),
       isAbstract: bool(o.isAbstract),
       isQuery: bool(o.isQuery),
+      implementation: str(o.implementation)?.slice(0, 200),
       parameters: objects(o.parameters).map(p => ({
         __type__: 'parameter',
         id: str(p.id) ?? newId('param'),
@@ -738,7 +854,48 @@ export function normalizeElement(raw: Loose): UMLElement {
     isDeep: bool(raw.isDeep),
     isVertical: bool(raw.isVertical),
     isAbstract: bool(raw.isAbstract),
+    blocks: kind === 'structogram' ? normalizeNSBlocks(raw.blocks) : undefined,
+    isWeak: bool(raw.isWeak),
+    isKey: bool(raw.isKey),
+    isMultivalued: bool(raw.isMultivalued),
+    isDerived: bool(raw.isDerived),
   };
+}
+
+const NS_KIND_SET = new Set<string>(NS_KINDS.map(k => k.type));
+
+/** Structogram blocks from an untrusted file: depth and total size are limited, every field is checked. */
+export function normalizeNSBlocks(raw: unknown): NSBlock[] {
+  let budget = 5000;
+  const ids = new Set<string>();
+  const id = (v: unknown, prefix: string) => {
+    const s = typeof v === 'string' && v && v.length < 100 && !ids.has(v) ? v : newId(prefix);
+    ids.add(s);
+    return s;
+  };
+  const seq = (list: unknown, depth: number): NSBlock[] => {
+    if (depth > 40) return [];
+    const out: NSBlock[] = [];
+    for (const b of objects(list)) {
+      if (--budget < 0) break;
+      const type = (typeof b.type === 'string' && NS_KIND_SET.has(b.type) ? b.type : 'statement') as NSKind;
+      const block: NSBlock = { id: id(b.id, 'ns'), type, text: str(b.text)?.slice(0, 2000) ?? '' };
+      const shape = createNSBlock(type).branches;
+      if (shape) {
+        const given = objects(b.branches).slice(0, 64);
+        // if needs exactly two branches, loops exactly one; switch / parallel at least one.
+        const count = type === 'if' ? 2 : type === 'switch' || type === 'parallel' ? Math.max(1, given.length) : 1;
+        block.branches = Array.from({ length: count }, (_, i) => ({
+          id: id(given[i]?.id, 'nsb'),
+          label: str(given[i]?.label)?.slice(0, 200) ?? shape[i]?.label ?? '',
+          blocks: seq(given[i]?.blocks, depth + 1),
+        }));
+      }
+      out.push(block);
+    }
+    return out;
+  };
+  return seq(raw, 0);
 }
 
 export function normalizeRelationship(raw: unknown): UMLRelationship {
@@ -772,6 +929,7 @@ export function normalizeRelationship(raw: unknown): UMLRelationship {
     trigger: str(r.trigger),
     effect: str(r.effect),
     messageSort: MESSAGE_SORTS.some(m => m.value === r.messageSort) ? r.messageSort as UMLMessageSort : undefined,
+    isTotal: bool(r.isTotal),
     order: typeof r.order === 'number' && Number.isFinite(r.order) ? Math.max(-1e6, Math.min(1e6, r.order)) : undefined,
     constraint: str(r.constraint),
     source: end(r.source),

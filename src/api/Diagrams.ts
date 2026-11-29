@@ -1,6 +1,6 @@
 import {
   CLASSIFIER_KINDS, elementMeta,
-  type UMLClassifierKind, type UMLElementKind, type UMLNodeData, type UMLRelationshipKind,
+  type ClassLevel, type UMLClassifierKind, type UMLElementKind, type UMLNodeData, type UMLRelationshipKind,
 } from './Uml';
 
 /** Vertical layout of sequence diagrams: lifeline head, gap to the first message, distance between messages. */
@@ -17,7 +17,11 @@ export function messageRanks<E extends { id: string; data?: { kind: string; orde
 export type DiagramKind =
   | 'class' | 'package' | 'object' | 'component' | 'deployment' | 'compositeStructure' | 'profile'
   | 'useCase' | 'activity' | 'stateMachine'
-  | 'sequence' | 'communication' | 'timing' | 'interactionOverview';
+  | 'sequence' | 'communication' | 'timing' | 'interactionOverview'
+  // not UML: program flowchart (DIN 66001) and Nassi-Shneiderman structogram (DIN 66261)
+  | 'flowchart' | 'structogram'
+  // not UML: entity-relationship model (Chen notation)
+  | 'er';
 
 /** Something that can be put on the canvas: a classifier, an element, a note or a package. */
 export type PaletteItem =
@@ -29,9 +33,9 @@ export type PaletteItem =
 export type DiagramMeta = {
   kind: DiagramKind;
   label: string;
-  group: 'Structure' | 'Behavior' | 'Interaction';
+  group: 'Structure' | 'Behavior' | 'Interaction' | 'Programming';
   description: string;
-  /** StarUML diagram type (.mdj). */
+  /** StarUML diagram type (.mdj); empty for diagrams that are not UML and are not exported. */
   starUml: string;
   palette: PaletteItem[];
   /** Relationship kinds offered when connecting; the first is the default. */
@@ -129,7 +133,39 @@ export const DIAGRAM_KINDS: DiagramMeta[] = [
     palette: [el('initial'), el('interactionUse'), el('decision'), el('fork'), el('final'), NOTE],
     relationships: ['controlFlow'],
   },
+  {
+    kind: 'flowchart', label: 'Program flowchart (PAP)', group: 'Programming', starUml: '',
+    description: 'Program flow with the symbols of DIN 66001 (Programmablaufplan).',
+    palette: [el('terminator'), el('process'), el('branch'), el('io'), el('subroutine'), el('loopStart'), el('loopEnd'), el('connector'), NOTE],
+    relationships: ['flow'],
+  },
+  {
+    kind: 'er', label: 'Entity-relationship model', group: 'Programming', starUml: '',
+    description: 'Entities, relationships and attributes in Chen notation; generates SQL tables (ER-Modell).',
+    palette: [el('entity'), el('erRelationship'), el('erAttribute'), NOTE],
+    relationships: ['erLink'],
+  },
+  {
+    kind: 'structogram', label: 'Structogram (Nassi-Shneiderman)', group: 'Programming', starUml: '',
+    description: 'Structured program logic as nested blocks, DIN 66261 (Struktogramm).',
+    palette: [el('structogram'), NOTE],
+    relationships: [],
+  },
 ];
+
+/**
+ * Palette and relationships of a diagram. An OOA class diagram models the domain: classes and enumerations,
+ * associations, aggregation, composition, generalization and dependency; interfaces, data types and
+ * interface realization belong to the design (OOD).
+ */
+export function diagramTools(kind: DiagramKind, level?: ClassLevel): Pick<DiagramMeta, 'palette' | 'relationships'> {
+  const meta = diagramMeta(kind);
+  if (kind !== 'class' || level !== 'ooa') return meta;
+  return {
+    palette: [cls('class'), cls('enumeration'), NOTE, PACKAGE],
+    relationships: ['association', 'aggregation', 'composition', 'generalization', 'dependency'],
+  };
+}
 
 const DIAGRAM_KIND_SET = new Set<string>(DIAGRAM_KINDS.map(d => d.kind));
 export const isDiagramKind = (v: unknown): v is DiagramKind => typeof v === 'string' && DIAGRAM_KIND_SET.has(v);
@@ -161,6 +197,8 @@ const isClassifier = (e: End) => e.type === 'class' || (e.data?.__type__ === 'el
 const is = (e: End, ...kinds: UMLElementKind[]) => kinds.includes(elementKind(e) as UMLElementKind);
 
 const ACTIVITY_NODES: UMLElementKind[] = ['initial', 'final', 'flowFinal', 'decision', 'fork', 'action', 'objectNode', 'sendSignal', 'acceptEvent', 'interactionUse'];
+const PAP_NODES: UMLElementKind[] = ['terminator', 'process', 'branch', 'io', 'subroutine', 'connector', 'loopStart', 'loopEnd'];
+const ER_NODES: UMLElementKind[] = ['entity', 'erRelationship', 'erAttribute'];
 const STATE_VERTICES: UMLElementKind[] = ['initial', 'final', 'decision', 'fork', 'state', 'junction', 'history', 'terminate'];
 
 function fits(kind: UMLRelationshipKind, s: End, t: End): boolean {
@@ -177,9 +215,15 @@ function fits(kind: UMLRelationshipKind, s: End, t: End): boolean {
     case 'deployment': return is(s, 'artifact', 'component') && is(t, 'node');
     case 'communicationPath': return is(s, 'node') && is(t, 'node');
     case 'extension': return is(s, 'stereotype') && is(t, 'metaclass');
+    case 'flow': return is(s, ...PAP_NODES) && is(t, ...PAP_NODES);
+    case 'erLink':
+      // entity — relationship, attribute — owner (entity, relationship or a composite attribute).
+      return (is(s, 'entity') && is(t, 'erRelationship')) || (is(s, 'erRelationship') && is(t, 'entity'))
+        || (is(s, 'erAttribute') && is(t, 'entity', 'erRelationship', 'erAttribute'))
+        || (is(t, 'erAttribute') && is(s, 'entity', 'erRelationship', 'erAttribute'));
     case 'dependency': case 'usage': case 'containment':
-      return !!s.type && !!t.type && !is(s, ...ACTIVITY_NODES, ...STATE_VERTICES, 'lifeline', 'fragment', 'timingLifeline', 'partition')
-        && !is(t, ...ACTIVITY_NODES, ...STATE_VERTICES, 'lifeline', 'fragment', 'timingLifeline', 'partition');
+      return !!s.type && !!t.type && !is(s, ...ACTIVITY_NODES, ...STATE_VERTICES, ...PAP_NODES, 'lifeline', 'fragment', 'timingLifeline', 'partition', 'structogram', ...ER_NODES)
+        && !is(t, ...ACTIVITY_NODES, ...STATE_VERTICES, ...PAP_NODES, 'lifeline', 'fragment', 'timingLifeline', 'partition', 'structogram', ...ER_NODES);
     case 'anchor': return true;
   }
 }

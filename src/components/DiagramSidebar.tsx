@@ -13,6 +13,7 @@ const KIND_ICON: Record<DiagramKind, PaletteItem> = {
   useCase: { node: 'element', kind: 'useCase' }, activity: { node: 'element', kind: 'action' }, stateMachine: { node: 'element', kind: 'state' },
   sequence: { node: 'element', kind: 'lifeline' }, communication: { node: 'element', kind: 'object' },
   timing: { node: 'element', kind: 'timingLifeline' }, interactionOverview: { node: 'element', kind: 'interactionUse' },
+  flowchart: { node: 'element', kind: 'branch' }, structogram: { node: 'element', kind: 'structogram' }, er: { node: 'element', kind: 'entity' },
 };
 
 export const DiagramKindIcon = ({ kind, size = 15 }: { kind: DiagramKind; size?: number }) => <PaletteIcon item={KIND_ICON[kind]} size={size} />;
@@ -50,10 +51,10 @@ export function NewDiagramMenu({ onPick, onClose, anchor }: { onPick: (kind: Dia
       <div ref={ref} className="popover fixed z-50 flex w-72 flex-col overflow-y-auto overscroll-contain" role="menu"
         style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, maxHeight: `calc(100vh - ${2 * EDGE}px)`, visibility: pos ? 'visible' : 'hidden' }}
         onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
-        {(['Structure', 'Behavior', 'Interaction'] as const).map((group, gi) => (
+        {(['Structure', 'Behavior', 'Interaction', 'Programming'] as const).map((group, gi) => (
           <div key={group}>
             {gi > 0 && <div className="menu-sep" />}
-            <div className="menu-heading">{group}</div>
+            <div className="menu-heading">{group === 'Programming' ? 'Programming & data · not UML' : group}</div>
             {DIAGRAM_KINDS.filter(d => d.group === group).map(d => (
               <button key={d.kind} type="button" role="menuitem" className="menu-item !h-auto items-start py-1.5" title={d.description}
                 onClick={() => { onPick(d.kind); onClose(); }}>
@@ -162,7 +163,7 @@ export default function DiagramSidebar(p: Props) {
                   <span className="side-item-actions">
                     <button type="button" className="icon-btn !h-6 !w-6" title="Rename (F2)" onClick={() => setRenaming(d.id)}><PencilIcon size={13} /></button>
                     <button type="button" className="icon-btn !h-6 !w-6" title="Duplicate" onClick={() => p.onDuplicate(d.id)}><CopyIcon size={13} /></button>
-                    <button type="button" className="icon-btn danger !h-6 !w-6" title="Delete" disabled={p.diagrams.length < 2}
+                    <button type="button" className="icon-btn danger !h-6 !w-6" title={p.diagrams.length < 2 ? 'Delete (replaced by an empty diagram)' : 'Delete'}
                       onClick={() => p.onDelete(d.id)}><TrashIcon size={13} /></button>
                   </span>
                 </>

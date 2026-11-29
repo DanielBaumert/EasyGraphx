@@ -6,7 +6,8 @@ import {
   DEPENDENCY_STEREOTYPE_INFO, MESSAGE_SORTS, VISIBILITY_LABELS, isAssociationLike, relationshipMeta,
   type UMLAssociationEnd, type UMLMessageSort, type UMLNavigability, type UMLRelationship, type UMLVisibility,
 } from "../../api/Uml";
-import { allowedRelationshipKinds, diagramMeta, type DiagramKind } from "../../api/Diagrams";
+import { allowedRelationshipKinds, diagramTools, type DiagramKind } from "../../api/Diagrams";
+import { useAnalysis } from "../reactflow/DiagramContext";
 import { isValidMultiplicity } from "../../api/Validation";
 import { SwapIcon, TrashIcon } from "../basic/Icons";
 import PanelShell from "./PanelShell";
@@ -57,6 +58,8 @@ function Section({ title, children, aside }: { title: string; children: ReactNod
 function EndEditor({ title, end, onChange, onSelect, ownerHint, oppositeName }: {
   title: string; end: UMLAssociationEnd; onChange: (e: UMLAssociationEnd) => void; onSelect: () => void; ownerHint?: string; oppositeName: string;
 }) {
+  // OOA: navigability, role visibility and ownership are design decisions.
+  const analysis = useAnalysis();
   return (
     <Section title={title} aside={
       <button type="button" className="text-xs text-[var(--ui-accent)] cursor-pointer hover:underline" onClick={onSelect}>Select element</button>
@@ -66,11 +69,17 @@ function EndEditor({ title, end, onChange, onSelect, ownerHint, oppositeName }: 
         <Field title="Role name" value={end.role} onChange={role => onChange({ ...end, role })} />
         <Field title="Multiplicity" mono value={end.multiplicity} list="uml-multiplicities"
           invalid={!isValidMultiplicity(end.multiplicity)} onChange={multiplicity => onChange({ ...end, multiplicity })} />
-        <Select<UMLNavigability> title="Navigability" value={end.navigability ?? 'unspecified'} options={NAV}
-          onChange={navigability => onChange({ ...end, navigability })} />
-        <Select<UMLVisibility | ''> title="Role visibility" value={end.visibility ?? ''} options={VIS}
-          onChange={v => onChange({ ...end, visibility: v || undefined })} />
+        {!analysis && <Select<UMLNavigability> title="Navigability" value={end.navigability ?? 'unspecified'} options={NAV}
+          onChange={navigability => onChange({ ...end, navigability })} />}
+        {!analysis && <Select<UMLVisibility | ''> title="Role visibility" value={end.visibility ?? ''} options={VIS}
+          onChange={v => onChange({ ...end, visibility: v || undefined })} />}
       </div>
+      {analysis ? (
+        <div className="grid grid-cols-2 gap-x-3">
+          <CheckBox title="Ordered" notation="{ordered}" checked={!!end.isOrdered} onChange={isOrdered => onChange({ ...end, isOrdered })} />
+          <CheckBox title="Unique" notation="{unique}" checked={!!end.isUnique} onChange={isUnique => onChange({ ...end, isUnique })} />
+        </div>
+      ) : <>
       <div className="grid grid-cols-2 gap-x-3">
         <CheckBox title="Ordered" notation="{ordered}" checked={!!end.isOrdered} onChange={isOrdered => onChange({ ...end, isOrdered })} />
         <CheckBox title="Unique" notation="{unique}" checked={!!end.isUnique} onChange={isUnique => onChange({ ...end, isUnique })} />
@@ -80,11 +89,13 @@ function EndEditor({ title, end, onChange, onSelect, ownerHint, oppositeName }: 
       <CheckBox title={`Owned by ${oppositeName}`} notation="• dot"
         hint="Ownership dot: this end is an attribute of the classifier at the other end"
         checked={!!end.ownedByOpposite} onChange={ownedByOpposite => onChange({ ...end, ownedByOpposite })} />
+      </>}
     </Section>
   );
 }
 
 export default function UMLRelationshipComponent(props: Props) {
+  const analysis = useAnalysis();
   const r = props.edge.data;
   if (!r) return null;
   const meta = relationshipMeta(r.kind);
@@ -94,9 +105,12 @@ export default function UMLRelationshipComponent(props: Props) {
   const classes = props.nodes.filter(n => n.type === 'class' && n.data.kind === 'class');
   const allowed = allowedRelationshipKinds(props.diagramKind, { type: source?.type, data: source?.data }, { type: target?.type, data: target?.data });
   // Kinds offered: those of the diagram type (plus the current one, e.g. of an imported file).
-  const kinds = [...new Set([...diagramMeta(props.diagramKind).relationships, ...(r.kind === 'anchor' ? ['anchor' as const] : []), r.kind])].map(relationshipMeta);
+  const kinds = [...new Set([...diagramTools(props.diagramKind, analysis ? 'ooa' : 'ood').relationships, ...(r.kind === 'anchor' ? ['anchor' as const] : []), r.kind])].map(relationshipMeta);
   const assocLike = isAssociationLike(r.kind);
   const isFlow = r.kind === 'controlFlow' || r.kind === 'objectFlow';
+  const elKind = (n?: UMLFlowNode) => (n?.type === 'element' ? n.data.kind : undefined);
+  const entityEnd = elKind(target) === 'entity' ? target : elKind(source) === 'entity' ? source : undefined;
+  const erEntityLine = !!entityEnd && (elKind(source) === 'erRelationship' || elKind(target) === 'erRelationship');
 
   const endChip = (id: string, n?: UMLFlowNode) => (
     <button type="button" className="min-w-0 truncate rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-2 py-1 text-left text-[13px] font-medium text-[var(--ui-text)] cursor-pointer hover:border-[var(--ui-border-strong)]"
@@ -146,6 +160,17 @@ export default function UMLRelationshipComponent(props: Props) {
               </div>
               <p className="hint-text -mt-1">Shown as <code>trigger [guard] / effect</code>.</p>
             </>
+          ) : r.kind === 'erLink' ? (
+            erEntityLine ? (
+              <>
+                <Field title="Cardinality" mono value={r.name} placeholder="1, n, m or (min,max)" list="er-cardinalities"
+                  onChange={v => props.update({ name: v || undefined })} />
+                <datalist id="er-cardinalities">{['1', 'n', 'm', 'c', '(0,1)', '(1,1)', '(0,n)', '(1,n)'].map(c => <option key={c} value={c} />)}</datalist>
+                <p className="hint-text -mt-1">How many entities of “{name(entityEnd)}” take part: write 1 / n / m (Chen) or (min,max).</p>
+                <CheckBox title="Total participation" notation="══" hint="Every entity must take part (double line)" checked={!!r.isTotal}
+                  onChange={isTotal => props.update({ isTotal: isTotal || undefined })} />
+              </>
+            ) : <p className="hint-text">Connects an attribute with its entity or relationship.</p>
           ) : r.kind === 'message' ? (
             <>
               <Field title="Message" mono value={r.name} placeholder="login(user, password)" onChange={v => props.update({ name: v })} />
@@ -169,7 +194,7 @@ export default function UMLRelationshipComponent(props: Props) {
               )}
             </>
           )}
-          {r.kind !== 'message' && r.kind !== 'transition' && <div className="grid grid-cols-2 gap-2">
+          {r.kind !== 'message' && r.kind !== 'transition' && r.kind !== 'erLink' && r.kind !== 'flow' && <div className="grid grid-cols-2 gap-2">
             <StereotypeField value={r.stereotype} catalogue={isDependency ? DEPENDENCY_STEREOTYPE_INFO : []} used={props.usedStereotypes}
               placeholder={isDependency && meta.keyword ? meta.keyword : undefined}
               onChange={stereotype => props.update({ stereotype: stereotype || undefined })} />

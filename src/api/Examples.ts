@@ -1,6 +1,6 @@
 import type { DiagramKind } from './Diagrams';
 import { createElementNode, demoDiagram, makeEdge, type UMLFlowEdge, type UMLFlowNode } from './Storage';
-import { createClassifier, createAttribute, createElement, type UMLElement, type UMLElementKind, type UMLRelationship, type UMLRelationshipKind } from './Uml';
+import { createClassifier, createAttribute, createElement, createNSBlock, type NSBlock, type NSKind, type UMLElement, type UMLElementKind, type UMLRelationship, type UMLRelationshipKind } from './Uml';
 
 type Content = { nodes: UMLFlowNode[]; edges: UMLFlowEdge[] };
 
@@ -17,7 +17,7 @@ function build(fn: (b: {
   fn({
     n: (id, kind, x, y, data, size) => {
       const node = createElementNode(id, { x, y }, createElement(kind, data));
-      if (size) { node.width = size.w; node.height = size.h; }
+      if (size) { node.width = size.w; node.height = size.h || undefined; }
       nodes.push(node);
     },
     c: (id, name, x, y, extra) => nodes.push({ id, type: 'class', position: { x, y }, data: createClassifier(extra?.kind ?? 'class', { name, ...extra }) }),
@@ -26,6 +26,13 @@ function build(fn: (b: {
     e: (s, t, kind, partial) => edges.push({ ...makeEdge(s, t, kind, partial), id: `${s}-${t}-${kind}-${edges.length}` }),
   });
   return { nodes, edges };
+}
+
+/** Structogram builder: ns('if', 'x > 0', [then], [else]) etc. */
+function ns(type: NSKind, text: string, ...branches: NSBlock[][]): NSBlock {
+  const b = createNSBlock(type, text);
+  branches.forEach((blocks, i) => { if (b.branches?.[i]) b.branches[i].blocks = blocks; });
+  return b;
 }
 
 export function exampleDiagram(kind: DiagramKind): Content {
@@ -156,6 +163,83 @@ export function exampleDiagram(kind: DiagramKind): Content {
     case 'timing': return build(({ n }) => {
       n('door', 'timingLifeline', 0, 0, { name: 'door', type: 'Door', body: 'Open\nClosed', timeline: 'Closed 100, Open 60, Closed 140' }, { w: 560, h: 110 });
       n('alarm', 'timingLifeline', 0, 130, { name: 'alarm', type: 'Alarm', body: 'On\nOff', timeline: 'Off 120, On 80, Off 100' }, { w: 560, h: 110 });
+    });
+    case 'flowchart': return build(({ n, e }) => {
+      n('start', 'terminator', 130, 0, { name: 'Start' });
+      n('input', 'io', 115, 80, { name: 'Input n' });
+      n('init', 'process', 125, 170, { name: 'sum := 0\ni := 1' });
+      n('loop', 'loopStart', 115, 260, { name: 'Sum\nwhile i ≤ n' });
+      n('add', 'process', 125, 350, { name: 'sum := sum + i\ni := i + 1' });
+      n('loopEnd', 'loopEnd', 115, 440, { name: 'Sum' });
+      n('big', 'branch', 115, 530, { name: 'sum > 100?' }, { w: 170, h: 84 });
+      n('outBig', 'io', -90, 650, { name: 'Output "large"' });
+      n('outSmall', 'io', 320, 650, { name: 'Output "small"' });
+      n('print', 'subroutine', 115, 750, { name: 'printSum(sum)' });
+      n('end', 'terminator', 130, 840, { name: 'End' });
+      e('start', 'input', 'flow');
+      e('input', 'init', 'flow');
+      e('init', 'loop', 'flow');
+      e('loop', 'add', 'flow');
+      e('add', 'loopEnd', 'flow');
+      e('loopEnd', 'big', 'flow');
+      e('big', 'outBig', 'flow', { name: 'yes' });
+      e('big', 'outSmall', 'flow', { name: 'no' });
+      e('outBig', 'print', 'flow');
+      e('outSmall', 'print', 'flow');
+      e('print', 'end', 'flow');
+    });
+    case 'er': return build(({ n, e }) => {
+      n('customer', 'entity', 0, 200, { name: 'Customer' });
+      n('places', 'erRelationship', 220, 186, { name: 'places' }, { w: 150, h: 80 });
+      n('order', 'entity', 440, 200, { name: 'Order' });
+      n('contains', 'erRelationship', 660, 186, { name: 'contains' }, { w: 150, h: 80 });
+      n('product', 'entity', 880, 200, { name: 'Product' });
+      n('cId', 'erAttribute', -140, 80, { name: 'customerId', type: 'INTEGER', isKey: true });
+      n('cName', 'erAttribute', 0, 60, { name: 'name', type: 'VARCHAR(100)' });
+      n('cPhone', 'erAttribute', -150, 300, { name: 'phone', type: 'VARCHAR(30)', isMultivalued: true });
+      n('cAddr', 'erAttribute', 10, 340, { name: 'address' });
+      n('street', 'erAttribute', -90, 450, { name: 'street', type: 'VARCHAR(100)' });
+      n('city', 'erAttribute', 110, 450, { name: 'city', type: 'VARCHAR(60)' });
+      n('oNo', 'erAttribute', 380, 60, { name: 'orderNo', type: 'INTEGER', isKey: true });
+      n('oDate', 'erAttribute', 540, 60, { name: 'date', type: 'DATE' });
+      n('qty', 'erAttribute', 675, 320, { name: 'quantity', type: 'INTEGER' });
+      n('pId', 'erAttribute', 820, 60, { name: 'productId', type: 'INTEGER', isKey: true });
+      n('pName', 'erAttribute', 980, 60, { name: 'title', type: 'VARCHAR(100)' });
+      n('pPrice', 'erAttribute', 1000, 330, { name: 'price', type: 'DECIMAL(10,2)' });
+      e('customer', 'places', 'erLink', { name: '1' });
+      e('places', 'order', 'erLink', { name: 'n', isTotal: true });
+      e('order', 'contains', 'erLink', { name: 'n' });
+      e('contains', 'product', 'erLink', { name: 'm' });
+      for (const [a, o] of [['cId', 'customer'], ['cName', 'customer'], ['cPhone', 'customer'], ['cAddr', 'customer'], ['street', 'cAddr'], ['city', 'cAddr'],
+        ['oNo', 'order'], ['oDate', 'order'], ['qty', 'contains'], ['pId', 'product'], ['pName', 'product'], ['pPrice', 'product']]) e(a, o, 'erLink');
+    });
+    case 'structogram': return build(({ n }) => {
+      n('guess', 'structogram', 0, 0, {
+        name: 'Guess the number',
+        blocks: [
+          ns('statement', 'secret := random(1, 100)'),
+          ns('statement', 'tries := 0'),
+          ns('doWhile', 'until guess = secret', [
+            ns('statement', 'read guess'),
+            ns('statement', 'tries := tries + 1'),
+            ns('if', 'guess < secret', [ns('statement', 'print "higher"')], [
+              ns('if', 'guess > secret', [ns('statement', 'print "lower"')], []),
+            ]),
+          ]),
+          ns('call', 'printResult(tries)'),
+        ],
+      }, { w: 420, h: 0 });
+      n('menu', 'structogram', 480, 0, {
+        name: 'Menu',
+        blocks: [
+          ns('statement', 'quit := false'),
+          ns('while', 'while not quit', [
+            ns('statement', 'read choice'),
+            ns('switch', 'choice', [ns('call', 'newGame()')], [ns('for', 'for i := 1 to 10', [ns('statement', 'print score[i]')])], [ns('statement', 'quit := true')]),
+          ]),
+          ns('parallel', '', [ns('statement', 'save scores')], [ns('statement', 'close window')]),
+        ],
+      }, { w: 460, h: 0 });
     });
     case 'interactionOverview': return build(({ n, e }) => {
       n('start', 'initial', 108, 0);

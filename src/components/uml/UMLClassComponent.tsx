@@ -11,6 +11,7 @@ import { ArrowDown, ArrowUp, CopyIcon, TrashIcon } from "../basic/Icons";
 import StereotypeField from "../basic/StereotypeField";
 import PanelShell from "./PanelShell";
 import { move, tabBody } from "./panelUtils";
+import { useAnalysis } from "../reactflow/DiagramContext";
 
 type Tab = 'attributes' | 'operations' | 'literals' | 'constraints' | 'relationships';
 
@@ -53,6 +54,7 @@ const UMLClassComponent = (props: UMLClassComponentProps) => {
   const related = props.edges.filter(e => e.source === props.node.id || e.target === props.node.id);
   const byId = new Map(props.nodes.map(n => [n.id, n]));
   const kindLabel = CLASSIFIER_KINDS.find(k => k.kind === c.kind)?.label ?? 'Classifier';
+  const analysis = useAnalysis();
 
   const actions = (
     <>
@@ -69,15 +71,16 @@ const UMLClassComponent = (props: UMLClassComponentProps) => {
           options={CLASSIFIER_KINDS.map(k => ({ value: k.kind, label: k.label }))}
           onChange={kind => props.update({ kind, ...(kind === 'enumeration' && c.literals.length === 0 ? { literals: [createLiteral('VALUE')] } : {}) })} />
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      {analysis && <p className="hint-text -mt-1">OOA: visibility, types and signatures are design details (OOD). They are kept but hidden here.</p>}
+      <div className={analysis ? '' : 'grid grid-cols-2 gap-2'}>
         <StereotypeField value={c.stereotypes} catalogue={CLASS_STEREOTYPES} used={props.usedStereotypes}
           onChange={stereotypes => props.update({ stereotypes: stereotypes || undefined })} />
-        <Field title="Template parameters" mono value={c.templateParameters} placeholder="T, K" onChange={templateParameters => props.update({ templateParameters })} />
+        {!analysis && <Field title="Template parameters" mono value={c.templateParameters} placeholder="T, K" onChange={templateParameters => props.update({ templateParameters })} />}
       </div>
-      <UMLAccessModifiersContainer value={c.visibility} onChange={visibility => props.update({ visibility })} />
+      {!analysis && <UMLAccessModifiersContainer value={c.visibility} onChange={visibility => props.update({ visibility })} />}
       <div className="grid grid-cols-2 gap-x-3">
         <CheckBox title="Abstract" notation="{abstract}" hint="Name in italics + {abstract}" checked={!!c.isAbstract} onChange={isAbstract => props.update({ isAbstract })} />
-        <CheckBox title="Leaf (final)" notation="{leaf}" hint="{leaf}: cannot be specialized" checked={!!c.isLeaf} onChange={isLeaf => props.update({ isLeaf })} />
+        {!analysis && <CheckBox title="Leaf (final)" notation="{leaf}" hint="{leaf}: cannot be specialized" checked={!!c.isLeaf} onChange={isLeaf => props.update({ isLeaf })} />}
         <CheckBox title="Hide attributes" checked={!!c.hideAttributes} onChange={hideAttributes => props.update({ hideAttributes })} />
         <CheckBox title="Hide operations" checked={!!c.hideOperations} onChange={hideOperations => props.update({ hideOperations })} />
       </div>
@@ -128,6 +131,7 @@ const UMLClassComponent = (props: UMLClassComponentProps) => {
           {c.methods.map((op, i) => (
             <UMLMethodContainer key={op.id}
               operation={op}
+              ownerName={c.name}
               defaultExpanded={op.id === newestId}
               onChange={patch => props.update({ methods: c.methods.map(m => (m.id === op.id ? { ...m, ...patch } : m)) })}
               onDelete={() => props.update({ methods: c.methods.filter(m => m.id !== op.id) })}

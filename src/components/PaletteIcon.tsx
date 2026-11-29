@@ -55,5 +55,17 @@ export default function PaletteIcon({ item, size }: { item: PaletteItem; size?: 
     case 'timingLifeline': return <G size={size}><path d="M1.5 11h4V5h4v6h5" /></G>;
     case 'stereotype': return <G size={size}><rect x="1.5" y="2.5" width="13" height="11" /><path d="M4 6.5 5.5 5 4 3.5M12 6.5 10.5 5 12 3.5" /></G>;
     case 'metaclass': return <G size={size}><rect x="1.5" y="2.5" width="13" height="11" /><path d="M5 8h6" /></G>;
+    case 'terminator': return <G size={size}><rect x="1.5" y="4.5" width="13" height="7" rx="3.5" /></G>;
+    case 'process': return <G size={size}><rect x="1.5" y="4" width="13" height="8" /></G>;
+    case 'branch': return <G size={size}><path d="M8 2.5 14.5 8 8 13.5 1.5 8Z" /></G>;
+    case 'io': return <G size={size}><path d="M4 4h10.5L12 12H1.5Z" /></G>;
+    case 'subroutine': return <G size={size}><rect x="1.5" y="4" width="13" height="8" /><path d="M3.5 4v8M12.5 4v8" /></G>;
+    case 'connector': return <G size={size}><circle cx="8" cy="8" r="5" /></G>;
+    case 'loopStart': return <G size={size}><path d="M3.5 4h9l2 2.5V12h-13V6.5Z" /></G>;
+    case 'loopEnd': return <G size={size}><path d="M1.5 4h13v5.5l-2 2.5h-9l-2-2.5Z" /></G>;
+    case 'entity': return <G size={size}><rect x="1.5" y="4" width="13" height="8" /></G>;
+    case 'erRelationship': return <G size={size}><path d="M8 3 14.5 8 8 13 1.5 8Z" /></G>;
+    case 'erAttribute': return <G size={size}><ellipse cx="8" cy="8" rx="6.5" ry="4" /><path d="M5.5 9.5h5" /></G>;
+    case 'structogram': return <G size={size}><rect x="1.5" y="1.5" width="13" height="13" /><path d="M1.5 5h13M1.5 5 8 9.5 14.5 5M8 9.5v5" /></G>;
   }
 }

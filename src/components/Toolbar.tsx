@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { relationshipMeta, type UMLRelationshipKind } from '../api/Uml';
+import { relationshipMeta, type ClassLevel, type UMLRelationshipKind } from '../api/Uml';
 import { paletteKey, paletteLabel, type PaletteItem } from '../api/Diagrams';
 import PaletteIcon from './PaletteIcon';
 import type { Issue } from '../api/Validation';
 import {
   AlertCircle, AlertTriangle, CheckCircle, ChevronDown, ClassGlyph, CloseIcon, ConnectIcon, FitIcon, LayoutIcon, MoonIcon,
-  RedoIcon, SunIcon, UndoIcon,
+  CodeIcon, RedoIcon, SunIcon, UndoIcon,
 } from './basic/Icons';
 
 type ToolbarProps = {
@@ -28,6 +28,14 @@ type ToolbarProps = {
   onExportPng: () => void;
   onExportSvg: () => void;
   onExportStarUml: () => void;
+  onExportPdf: () => void;
+  onExportPdfAll: () => void;
+  /** Opens the generated code (undefined: the diagram type generates none). */
+  onCode?: () => void;
+  codeLabel: string;
+  /** Class diagrams: analysis (OOA) or design (OOD); undefined for other diagram types. */
+  classLevel?: ClassLevel;
+  onClassLevel: (level: ClassLevel) => void;
   isDark: boolean;
   onToggleTheme: () => void;
   issues: Issue[];
@@ -94,11 +102,24 @@ export default function Toolbar(p: ToolbarProps) {
             <div className="menu-heading">Export</div>
             <MenuItem onClick={() => { close(); p.onExportPng(); }}>PNG image</MenuItem>
             <MenuItem onClick={() => { close(); p.onExportSvg(); }}>SVG image</MenuItem>
+            <MenuItem onClick={() => { close(); p.onExportPdf(); }} hint="A4">PDF (this diagram)</MenuItem>
+            <MenuItem onClick={() => { close(); p.onExportPdfAll(); }} hint="A4">PDF (all diagrams)</MenuItem>
             <MenuItem onClick={() => { close(); p.onExportStarUml(); }} hint=".mdj">StarUML project (all diagrams)</MenuItem>
           </>
         )}
       </Menu>
 
+      {p.classLevel && (
+        <>
+          <Divider />
+          <div className="seg w-[7.5rem] shrink-0" role="group" aria-label="Class diagram level">
+            <button type="button" className="seg-item" aria-pressed={p.classLevel === 'ooa'} onClick={() => p.onClassLevel('ooa')}
+              title="OOA – object-oriented analysis: the domain (classes, attribute names, responsibilities, associations), without design details">OOA</button>
+            <button type="button" className="seg-item" aria-pressed={p.classLevel === 'ood'} onClick={() => p.onClassLevel('ood')}
+              title="OOD – object-oriented design: visibility, types, signatures, navigability, interfaces">OOD</button>
+          </div>
+        </>
+      )}
       <Divider />
       <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onUndo} disabled={!p.canUndo} title="Undo (Ctrl+Z)"><UndoIcon /></button>
       <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onRedo} disabled={!p.canRedo} title="Redo (Ctrl+Shift+Z)"><RedoIcon /></button>
@@ -134,6 +155,11 @@ export default function Toolbar(p: ToolbarProps) {
 
       <div className="grow" />
 
+      {p.onCode && (
+        <button type="button" className="btn btn-ghost" onClick={p.onCode} title={p.codeLabel === 'SQL' ? 'Generate SQL tables' : 'Generate code'}>
+          <CodeIcon /><span className="hidden lg:inline">{p.codeLabel}</span>
+        </button>
+      )}
       <button type="button" className="btn btn-ghost" onClick={p.onLayout} title="Arrange hierarchically">
         <LayoutIcon /><span className="hidden lg:inline">Auto layout</span>
       </button>

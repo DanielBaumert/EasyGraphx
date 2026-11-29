@@ -1,5 +1,6 @@
 import type { UMLFlowEdge, UMLFlowNode } from './Storage';
-import { bodyLines, elementMeta, parseTimeline, relationshipMeta, type UMLClass, type UMLClassifierKind } from './Uml';
+import { allBlocks } from './Structogram';
+import { bodyLines, elementMeta, isAssociationLike, nsMeta, parseTimeline, relationshipMeta, type ClassLevel, type UMLClass, type UMLClassifierKind } from './Uml';
 import { allowedRelationshipKinds, diagramMeta, type DiagramKind } from './Diagrams';
 
 export type Issue = {
@@ -46,8 +47,9 @@ function maySpecialize(specific: UMLClassifierKind, general: UMLClassifierKind):
 }
 
 /** A light-weight checker for the most common UML 2.5 well-formedness rules. */
-export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind = 'class'): Issue[] {
+export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind = 'class', level: ClassLevel = 'ood'): Issue[] {
   const issues: Issue[] = [];
+  if (diagram === 'class') issues.push(...levelRules(nodes, edges, level));
   const byId = new Map(nodes.map(n => [n.id, n]));
   const classifier = (id: string): UMLClass | undefined => {
     const n = byId.get(id);
@@ -195,6 +197,42 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diag
   return issues;
 }
 
+/**
+ * OOA / OOD: an analysis model describes the domain and leaves out design decisions; a design model
+ * is complete enough to implement (every attribute, parameter typed).
+ */
+function levelRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[], level: ClassLevel): Issue[] {
+  const issues: Issue[] = [];
+  const classes = nodes.flatMap(n => (n.type === 'class' ? [{ id: n.id, c: n.data }] : []));
+  if (level === 'ooa') {
+    for (const { id, c } of classes) {
+      if (c.kind === 'interface' || c.kind === 'dataType' || c.kind === 'primitiveType') {
+        issues.push({ severity: 'warning', message: `OOA: ${c.name || 'an element'} is a ${c.kind === 'interface' ? 'interface' : 'data type'}, a design element (OOD).`, nodeId: id });
+      }
+    }
+    for (const e of edges) {
+      const r = e.data;
+      if (!r) continue;
+      if (r.kind === 'realization' || r.kind === 'usage') issues.push({ severity: 'warning', message: `OOA: ${relationshipMeta(r.kind).label.toLowerCase()} is a design relationship (OOD).`, edgeId: e.id });
+      if (isAssociationLike(r.kind) && [r.source, r.target].some(x => x.navigability && x.navigability !== 'unspecified')) {
+        issues.push({ severity: 'warning', message: 'OOA: navigability is decided in the design (OOD); it is not shown here.', edgeId: e.id });
+      }
+    }
+    return issues;
+  }
+  for (const { id, c } of classes) {
+    if (c.kind === 'enumeration') continue;
+    const label = c.name || '(unnamed)';
+    const untyped = c.attributes.filter(a => a.name.trim() && !a.type?.trim()).map(a => a.name);
+    if (untyped.length) issues.push({ severity: 'warning', message: `OOD: ${label}: attribute${untyped.length > 1 ? 's' : ''} ${untyped.join(', ')} without a type.`, nodeId: id });
+    for (const m of c.methods) {
+      const p = m.parameters.filter(x => x.direction !== 'return' && x.name.trim() && !x.type?.trim()).map(x => x.name);
+      if (p.length) issues.push({ severity: 'warning', message: `OOD: ${label}.${m.name}(): parameter${p.length > 1 ? 's' : ''} ${p.join(', ')} without a type.`, nodeId: id });
+    }
+  }
+  return issues;
+}
+
 /** Rules for the elements of the non-class diagrams (activities, state machines, interactions, …). */
 function behaviourRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind): Issue[] {
   const issues: Issue[] = [];
@@ -204,7 +242,7 @@ function behaviourRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: Dia
 
   for (const { id, d } of elements) {
     const meta = elementMeta(d.kind);
-    if (meta.named && !d.name.trim() && d.kind !== 'partition') {
+    if (meta.named && !d.name.trim() && d.kind !== 'partition' && d.kind !== 'structogram') {
       issues.push({ severity: 'warning', message: `A ${meta.label.toLowerCase()} has no name.`, nodeId: id });
     }
     if (d.kind === 'decision' && out(id).length > 1 && out(id).some(e => !e.data?.guard?.trim())) {
@@ -225,6 +263,68 @@ function behaviourRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: Dia
       if (unknown.length) issues.push({ severity: 'error', message: `${d.name || 'Timing lifeline'}: unknown state ${[...new Set(unknown)].join(', ')} in the timeline.`, nodeId: id });
     }
   }
+  // Program flowchart (DIN 66001)
+  if (diagram === 'flowchart' && elements.length > 0) {
+    if (!elements.some(x => x.d.kind === 'terminator')) issues.push({ severity: 'warning', message: 'The flowchart has no start/end terminal.' });
+    for (const { id, d } of elements) {
+      if (d.kind === 'branch') {
+        const outs = out(id);
+        if (outs.length < 2) issues.push({ severity: 'warning', message: `Decision “${d.name}” needs at least two outgoing flow lines.`, nodeId: id });
+        else if (outs.some(e => !e.data?.name?.trim())) issues.push({ severity: 'warning', message: `Label every flow line leaving “${d.name}” (e.g. yes / no).`, nodeId: id });
+      }
+      if (d.kind !== 'terminator' && d.kind !== 'connector' && d.kind !== 'structogram' && inc(id).length === 0) {
+        issues.push({ severity: 'warning', message: `${d.name || elementMeta(d.kind).label} is never reached (no incoming flow line).`, nodeId: id });
+      }
+    }
+    const loopNames = (k: 'loopStart' | 'loopEnd') => elements.filter(x => x.d.kind === k).map(x => x.d.name.split('\n')[0].trim());
+    const starts = loopNames('loopStart');
+    const ends = loopNames('loopEnd');
+    for (const name of starts) if (!ends.includes(name)) issues.push({ severity: 'error', message: `Loop “${name}” has no loop end with the same name.` });
+    for (const name of ends) if (!starts.includes(name)) issues.push({ severity: 'error', message: `Loop end “${name}” has no matching loop start.` });
+  }
+  // Entity-relationship model (Chen)
+  if (diagram === 'er') {
+    const kind = new Map(elements.map(x => [x.id, x.d]));
+    const er = edges.filter(e => e.data?.kind === 'erLink');
+    const nb = (id: string) => er.flatMap(e => (e.source === id ? [e.target] : e.target === id ? [e.source] : []));
+    const names = new Map<string, number>();
+    for (const { id, d } of elements) {
+      if (d.kind === 'entity') {
+        const key = d.name.trim().toLowerCase();
+        names.set(key, (names.get(key) ?? 0) + 1);
+        const attrs = nb(id).filter(x => kind.get(x)?.kind === 'erAttribute');
+        const keyed = attrs.some(a => kind.get(a)!.isKey || nb(a).some(c => c !== id && kind.get(c)?.kind === 'erAttribute' && kind.get(c)!.isKey));
+        if (!keyed && !d.isWeak) issues.push({ severity: 'warning', message: `Entity “${d.name}” has no key attribute (underline one).`, nodeId: id });
+        if (d.isWeak && !nb(id).some(x => kind.get(x)?.kind === 'erRelationship' && kind.get(x)!.isWeak)) {
+          issues.push({ severity: 'warning', message: `Weak entity “${d.name}” needs an identifying relationship (double diamond).`, nodeId: id });
+        }
+      }
+      if (d.kind === 'erRelationship' && nb(id).filter(x => kind.get(x)?.kind === 'entity').length < 2) {
+        issues.push({ severity: 'warning', message: `Relationship “${d.name}” must connect at least two entities (or one entity twice).`, nodeId: id });
+      }
+      if (d.kind === 'erAttribute' && nb(id).length === 0) issues.push({ severity: 'warning', message: `Attribute “${d.name}” belongs to nothing.`, nodeId: id });
+    }
+    for (const [n, c] of names) if (c > 1 && n) issues.push({ severity: 'error', message: `The entity name “${n}” is used ${c} times.` });
+    for (const e of er) {
+      const kinds = [kind.get(e.source)?.kind, kind.get(e.target)?.kind];
+      if (kinds.includes('entity') && kinds.includes('erRelationship') && !e.data?.name?.trim()) {
+        issues.push({ severity: 'warning', message: 'A line between entity and relationship has no cardinality (1, n, m).', edgeId: e.id });
+      }
+    }
+  }
+  // Structogram (DIN 66261)
+  for (const { id, d } of elements) {
+    if (d.kind !== 'structogram') continue;
+    for (const b of allBlocks(d.blocks ?? [])) {
+      if (['if', 'while', 'for', 'doWhile', 'switch'].includes(b.type) && !b.text.trim()) {
+        issues.push({ severity: 'warning', message: `${d.name || 'Structogram'}: a ${nsMeta(b.type).label.toLowerCase()} has no condition.`, nodeId: id });
+      }
+      if (b.type === 'switch' && (b.branches?.length ?? 0) < 2) {
+        issues.push({ severity: 'warning', message: `${d.name || 'Structogram'}: a case selection needs at least two cases.`, nodeId: id });
+      }
+    }
+  }
+
   const initials = elements.filter(x => x.d.kind === 'initial');
   if ((diagram === 'activity' || diagram === 'stateMachine' || diagram === 'interactionOverview') && elements.length > 0 && initials.length === 0) {
     issues.push({ severity: 'warning', message: 'The diagram has no initial node.' });

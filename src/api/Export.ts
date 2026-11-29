@@ -70,7 +70,8 @@ export function exportSvg(container: HTMLElement, nodes: Node[], background: str
   downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), filename);
 }
 
-export async function exportPng(container: HTMLElement, nodes: Node[], background: string, filename = 'diagram.png', scale = 2) {
+/** Renders the diagram onto a canvas (`scale` device pixels per diagram pixel). */
+export async function rasterize(container: HTMLElement, nodes: Node[], background: string, scale = 2): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
   const { svg, width, height } = buildSvg(container, nodes, background);
   const img = new Image();
   img.decoding = 'sync';
@@ -82,12 +83,17 @@ export async function exportPng(container: HTMLElement, nodes: Node[], backgroun
   await loaded;
 
   const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is not supported.');
   ctx.scale(scale, scale);
   ctx.drawImage(img, 0, 0);
+  return { canvas, width, height };
+}
+
+export async function exportPng(container: HTMLElement, nodes: Node[], background: string, filename = 'diagram.png', scale = 2) {
+  const { canvas } = await rasterize(container, nodes, background, scale);
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('PNG encoding failed (the browser may block foreignObject rendering).');
   downloadBlob(blob, filename);

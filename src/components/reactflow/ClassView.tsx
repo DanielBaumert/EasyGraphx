@@ -1,5 +1,6 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { memo, type ReactNode } from 'react';
+import { useAnalysis } from './DiagramContext';
 import type { ClassNode } from '../../api/Storage';
 import {
   attributeToString, classifierNameLine, constraintToString, classifierPropertyLine, classifierStereotypeLine, operationToString,
@@ -27,6 +28,8 @@ function Compartment({ children, empty }: { children: ReactNode; empty: boolean 
 }
 
 function UMLClassNode({ data, selected }: NodeProps<ClassNode>) {
+  // OOA: the domain only (no visibility, types, parameters, template parameters).
+  const analysis = useAnalysis();
   const stereotype = classifierStereotypeLine(data);
   const props = classifierPropertyLine(data);
   const isEnum = data.kind === 'enumeration';
@@ -42,7 +45,7 @@ function UMLClassNode({ data, selected }: NodeProps<ClassNode>) {
     <div className={`uml-node relative min-w-36 rounded-[3px] border bg-[var(--uml-node-bg)] text-[var(--uml-text)] font-mono text-xs leading-5
       ${selected ? 'border-[var(--uml-accent)] outline outline-1 outline-[var(--uml-accent)]' : 'border-[var(--uml-line)]'}`}>
       <ConnectHandles />
-      {data.templateParameters?.trim() && (
+      {!analysis && data.templateParameters?.trim() && (
         <div className="absolute -top-3 -right-4 border border-dashed border-[var(--uml-line)] bg-[var(--uml-node-bg)] px-1 leading-4 text-[11px] italic">
           {data.templateParameters.trim()}
         </div>
@@ -60,7 +63,7 @@ function UMLClassNode({ data, selected }: NodeProps<ClassNode>) {
       {showAttributes && (
         <Compartment empty={data.attributes.length === 0}>
           {data.attributes.map(a => (
-            <div key={a.id} className={`whitespace-nowrap ${a.isStatic ? 'underline' : ''}`}>{attributeToString(a)}</div>
+            <div key={a.id} className={`whitespace-nowrap ${a.isStatic ? 'underline' : ''}`}>{attributeToString(a, analysis)}</div>
           ))}
         </Compartment>
       )}
@@ -68,7 +71,7 @@ function UMLClassNode({ data, selected }: NodeProps<ClassNode>) {
         <Compartment empty={data.methods.length === 0}>
           {data.methods.map(m => (
             <div key={m.id} className={`whitespace-nowrap ${m.isStatic ? 'underline' : ''} ${m.isAbstract ? 'italic' : ''}`}>
-              {operationToString(m)}
+              {operationToString(m, analysis)}
             </div>
           ))}
         </Compartment>

@@ -5,6 +5,7 @@ import {
   type UMLClass, type UMLElement, type UMLNote, type UMLPackage, type UMLRelationship, type UMLRelationshipKind,
 } from './Uml';
 import { isDiagramKind, type DiagramKind } from './Diagrams';
+import type { ClassLevel } from './Uml';
 
 export type ClassNode = Node<UMLClass, 'class'>;
 export type NoteNode = Node<UMLNote, 'note'>;
@@ -21,7 +22,8 @@ export function createElementNode(id: string, position: { x: number; y: number }
   const meta = elementMeta(data.kind);
   return {
     id, type: 'element', position, data,
-    ...(meta.resizable ? { width: meta.size.w, height: meta.size.h } : {}),
+    // A zero default height means the element grows with its content (structograms).
+    ...(meta.resizable ? { width: meta.size.w, ...(meta.size.h ? { height: meta.size.h } : {}) } : {}),
     ...(meta.container || data.kind === 'fragment' ? { zIndex: -1 } : {}),
   };
 }
@@ -40,7 +42,8 @@ const PROJECT_KEY = 'easygraphx.project.v3';
 const MAX_DIAGRAMS = 200;
 
 /** One diagram (canvas) of a project. */
-export type DiagramPage = { id: string; name: string; kind: DiagramKind; nodes: UMLFlowNode[]; edges: UMLFlowEdge[] };
+/** `level`: class diagrams only, analysis (OOA) or design (OOD, the default). */
+export type DiagramPage = { id: string; name: string; kind: DiagramKind; level?: ClassLevel; nodes: UMLFlowNode[]; edges: UMLFlowEdge[] };
 
 /** A project is a list of class diagrams; `activeId` is the one open in the editor. */
 export type Project = { format: 'easygraphx'; version: 3; activeId: string; diagrams: DiagramPage[] };
@@ -178,7 +181,7 @@ export function serialize(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Diagram {
 export function serializeProject(p: Project): Project {
   return {
     format: 'easygraphx', version: 3, activeId: p.activeId,
-    diagrams: p.diagrams.map(d => ({ id: d.id, name: d.name, kind: d.kind, ...pick(serialize(d.nodes, d.edges)) })),
+    diagrams: p.diagrams.map(d => ({ id: d.id, name: d.name, kind: d.kind, ...(d.kind === 'class' && d.level === 'ooa' ? { level: d.level } : {}), ...pick(serialize(d.nodes, d.edges)) })),
   };
 }
 const pick = (d: Diagram) => ({ nodes: d.nodes, edges: d.edges });
@@ -259,6 +262,7 @@ export function parseProject(text: string): Project {
   const diagrams = objects(json.diagrams).slice(0, MAX_DIAGRAMS).map((d, i) => ({
     id: uniqueId(d.id, used, 'diagram'),
     kind: isDiagramKind(d.kind) ? d.kind : 'class' as DiagramKind,
+    ...(d.level === 'ooa' && (d.kind === 'class' || d.kind === undefined) ? { level: 'ooa' as const } : {}),
     name: typeof d.name === 'string' && d.name.trim() ? d.name.slice(0, 200) : `Diagram ${i + 1}`,
     // A damaged entry becomes an empty diagram instead of failing the whole project.
     ...pick(diagramFromJson({ ...d, nodes: Array.isArray(d.nodes) ? d.nodes : [], edges: Array.isArray(d.edges) ? d.edges : [] })),

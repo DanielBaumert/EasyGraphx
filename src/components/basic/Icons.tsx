@@ -36,6 +36,7 @@ export const AlertCircle = (p: P) => <Icon {...p}><circle cx="8" cy="8" r="6.25"
 export const AlertTriangle = (p: P) => <Icon {...p}><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.5 9.5a1 1 0 0 1-.87 1.5H2.5a1 1 0 0 1-.87-1.5Z" /><path d="M8 6.5v2.5M8 11.25h.01" /></Icon>;
 export const FileIcon = (p: P) => <Icon {...p}><path d="M9 1.75H4.5a1 1 0 0 0-1 1v10.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.25Z" /><path d="M9 1.75v3.5h3.5" /></Icon>;
 export const ConnectIcon = (p: P) => <Icon {...p}><circle cx="3.5" cy="12.5" r="1.75" /><circle cx="12.5" cy="3.5" r="1.75" /><path d="m4.75 11.25 6.5-6.5" /></Icon>;
+export const CodeIcon = (p: P) => <Icon {...p}><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" /></Icon>;
 
 /* UML element glyphs for the insert bar ------------------------------------ */
 export const ClassGlyph = (p: P) => <Icon {...p}><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M2 6h12M2 9.5h12" /></Icon>;

@@ -8,8 +8,8 @@ export type GeometryNode = {
   data?: unknown;
 };
 
-const ELLIPSES = new Set(['useCase', 'initial', 'final', 'flowFinal', 'junction', 'history', 'collaboration']);
-const DIAMONDS = new Set(['decision']);
+const ELLIPSES = new Set(['useCase', 'initial', 'final', 'flowFinal', 'junction', 'history', 'collaboration', 'connector', 'erAttribute']);
+const DIAMONDS = new Set(['decision', 'branch', 'erRelationship']);
 
 /** Outline used for edge end points: ellipse (use case, round control nodes), diamond (decision) or rectangle. */
 function outline(node: GeometryNode): 'ellipse' | 'diamond' | 'rect' {

@@ -1,4 +1,5 @@
-import { NodeResizer, type NodeProps } from '@xyflow/react';
+import { NodeResizeControl, NodeResizer, ResizeControlVariant, useReactFlow, type NodeProps } from '@xyflow/react';
+import StructogramBody from './StructogramView';
 import { memo, type CSSProperties, type ReactNode } from 'react';
 import type { ElementNode } from '../../api/Storage';
 import { bodyLines, elementMeta, parseTimeline, stereotypeLabel, typedName, type UMLElement } from '../../api/Uml';
@@ -122,6 +123,19 @@ function TimingLifeline({ data, line }: { data: UMLElement; line: string }) {
         {states.map((s, i) => <line key={s} x1={0} x2={width} y1={top + i * rowH + rowH / 2} y2={top + i * rowH + rowH / 2} stroke={line} strokeOpacity={0.15} vectorEffect="non-scaling-stroke" />)}
         {pts.length > 1 && <polyline points={pts.join(' ')} fill="none" stroke={line} strokeWidth={1.6} vectorEffect="non-scaling-stroke" />}
       </svg>
+    </div>
+  );
+}
+
+/** Outline drawn in a stretched 0–100 coordinate system behind centred text (flowchart symbols). */
+function Outline({ points, line, children, className = '', extra }: { points: string; line: string; children: ReactNode; className?: string; extra?: ReactNode }) {
+  return (
+    <div className={`relative flex items-center justify-center text-center ${mono} ${className}`}>
+      <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <polygon points={points} fill="var(--uml-node-bg)" stroke={line} strokeWidth={1.2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        {extra}
+      </svg>
+      <div className="relative whitespace-pre-wrap break-words">{children}</div>
     </div>
   );
 }
@@ -330,11 +344,88 @@ function ElementShape({ data, line, width, height }: { data: UMLElement; line: s
       );
     case 'metaclass':
       return <Box data={data} line={line} keyword="metaclass" />;
+    // ---- Program flowchart, DIN 66001
+    case 'terminator':
+      return (
+        <div className={`flex min-h-11 min-w-32 items-center justify-center rounded-full border bg-[var(--uml-node-bg)] px-6 py-2 text-center ${mono}`} style={{ borderColor: line }}>
+          {data.name || '\u00a0'}
+        </div>
+      );
+    case 'process':
+      return (
+        <div className={`flex min-h-12 min-w-36 max-w-72 items-center justify-center border bg-[var(--uml-node-bg)] px-4 py-2 text-center whitespace-pre-wrap ${mono}`} style={{ borderColor: line }}>
+          {data.name || '\u00a0'}
+        </div>
+      );
+    case 'subroutine':
+      return (
+        <div className={`flex min-h-12 min-w-36 max-w-72 border bg-[var(--uml-node-bg)] ${mono}`} style={{ borderColor: line }}>
+          <div className="mx-2 flex grow items-center justify-center border-x px-3 py-2 text-center whitespace-pre-wrap" style={{ borderColor: line }}>{data.name || '\u00a0'}</div>
+        </div>
+      );
+    case 'branch':
+      return <Outline points="50,0 100,50 50,100 0,50" line={line} className="h-full w-full px-[18%] py-[14%]">{data.name}</Outline>;
+    case 'io':
+      return <Outline points="12,0 100,0 88,100 0,100" line={line} className="min-h-12 min-w-40 max-w-72 px-9 py-3">{data.name || '\u00a0'}</Outline>;
+    case 'loopStart':
+      return <Outline points="8,0 92,0 100,28 100,100 0,100 0,28" line={line} className="min-h-12 min-w-40 max-w-72 px-5 pb-2 pt-3">{data.name || '\u00a0'}</Outline>;
+    case 'loopEnd':
+      return <Outline points="0,0 100,0 100,72 92,100 8,100 0,72" line={line} className="min-h-12 min-w-40 max-w-72 px-5 pb-3 pt-2">{data.name || '\u00a0'}</Outline>;
+    case 'connector':
+      return (
+        <div className={`flex h-[34px] w-[34px] items-center justify-center rounded-full border bg-[var(--uml-node-bg)] ${mono}`} style={{ borderColor: line }}>
+          {data.name}
+        </div>
+      );
+    // ---- Entity-relationship model, Chen notation
+    case 'entity':
+      // Weak entity: double rectangle.
+      return (
+        <div className={`relative flex min-h-12 min-w-32 max-w-72 items-center justify-center border bg-[var(--uml-node-bg)] px-5 py-2 text-center font-bold ${mono}`} style={{ borderColor: line }}>
+          {data.isWeak && <div className="pointer-events-none absolute inset-[3px] border" style={{ borderColor: line }} />}
+          <span className="relative break-words">{data.name || '\u00a0'}</span>
+        </div>
+      );
+    case 'erRelationship':
+      // Identifying relationship of a weak entity: double diamond.
+      return (
+        <Outline points="50,0 100,50 50,100 0,50" line={line} className="h-full w-full px-[20%] py-[16%]"
+          extra={data.isWeak ? <polygon points="50,9 91,50 50,91 9,50" fill="none" stroke={line} strokeWidth={1.2} vectorEffect="non-scaling-stroke" /> : undefined}>
+          {data.name}
+        </Outline>
+      );
+    case 'erAttribute':
+      // Key: underlined; multi-valued: double ellipse; derived: dashed ellipse.
+      return (
+        <div className={`relative flex min-h-11 min-w-28 max-w-64 items-center justify-center rounded-[50%] border bg-[var(--uml-node-bg)] px-6 py-2 text-center ${mono}`}
+          style={{ borderColor: line, borderStyle: data.isDerived ? 'dashed' : 'solid' }}>
+          {data.isMultivalued && <div className="pointer-events-none absolute inset-[3px] rounded-[50%] border" style={{ borderColor: line, borderStyle: data.isDerived ? 'dashed' : 'solid' }} />}
+          <span className={`relative break-words ${data.isKey ? 'underline underline-offset-2' : ''}`}>{data.name || '\u00a0'}</span>
+        </div>
+      );
+    // ---- Nassi-Shneiderman structogram, DIN 66261
+    case 'structogram':
+      return <StructogramBody name={data.name} blocks={data.blocks ?? []} line={line} />;
   }
 }
 
-function ElementView({ data, selected, width, height }: NodeProps<ElementNode>) {
+function ElementView({ id, data, selected, width, height }: NodeProps<ElementNode>) {
   const meta = elementMeta(data.kind);
+  const { updateNode } = useReactFlow();
+  if (data.kind === 'structogram') {
+    // Only the width can be changed; the height follows the blocks.
+    return (
+      <div className="relative">
+        {selected && (['left', 'right'] as const).map(side => (
+          <NodeResizeControl key={side} position={side} variant={ResizeControlVariant.Line} resizeDirection="horizontal" minWidth={200}
+            style={{ borderColor: 'var(--uml-accent)' }}
+            onResizeEnd={() => updateNode(id, { height: undefined })} />
+        ))}
+        <ConnectHandles />
+        <StructogramBody name={data.name} blocks={data.blocks ?? []} line={selected ? 'var(--uml-accent)' : 'var(--uml-line)'} />
+      </div>
+    );
+  }
   const line = selected ? 'var(--uml-accent)' : 'var(--uml-line)';
   // Control nodes are small: highlight the selection with an outline around the shape.
   const small = meta.size.w <= 40 && !meta.resizable;

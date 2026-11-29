@@ -7,6 +7,8 @@ import {
 import { isValidMultiplicity } from "../../api/Validation";
 import { CopyIcon, TrashIcon } from "../basic/Icons";
 import StereotypeField from "../basic/StereotypeField";
+import StructogramEditor from "./StructogramEditor";
+import { allBlocks } from "../../api/Structogram";
 import PanelShell from "./PanelShell";
 
 type Props = {
@@ -19,7 +21,16 @@ type Props = {
   onClose: () => void;
   onSelectEdge: (edgeId: string) => void;
   usedStereotypes?: string[];
+  /** Structograms: selected block and focus requests (shared with the canvas). */
+  nsSelectedId?: string;
+  onNSSelect?: (id: string | undefined) => void;
+  nsFocus?: number;
 };
+
+/** Program flowchart symbols carry their text as the element "name" (may span several lines). */
+const FLOW_KINDS = new Set(['terminator', 'process', 'branch', 'io', 'subroutine', 'connector', 'loopStart', 'loopEnd']);
+
+const ER_KINDS = new Set(['entity', 'erRelationship', 'erAttribute']);
 
 const OPERATOR_HINTS: Record<UMLInteractionOperator, string> = {
   alt: 'alternatives', opt: 'optional', loop: 'repeated', par: 'in parallel', break: 'break out', critical: 'atomic',
@@ -59,10 +70,18 @@ export default function UMLElementComponent(props: Props) {
   const header = (
     <>
       <p className="hint-text -mt-1">{meta.description}</p>
-      {meta.named && (
+      {FLOW_KINDS.has(d.kind) && d.kind !== 'connector' && (
+        <TextArea title={d.kind === 'branch' ? 'Condition' : d.kind === 'loopStart' || d.kind === 'loopEnd' ? 'Loop name and condition' : 'Text'}
+          value={d.name} rows={3} onChange={name => props.update({ name })} />
+      )}
+      {d.kind === 'branch' && <p className="hint-text -mt-2">Label the outgoing flow lines, e.g. “yes” and “no”.</p>}
+      {(d.kind === 'loopStart' || d.kind === 'loopEnd') && <p className="hint-text -mt-2">Loop start and end carry the same name; the condition goes in the start (or the end for a post-test loop).</p>}
+      {meta.named && (!FLOW_KINDS.has(d.kind) || d.kind === 'connector') && (
         <div className={meta.typed ? 'grid grid-cols-2 gap-2' : ''}>
           <Field title="Name" value={d.name} onChange={name => props.update({ name })} />
-          {meta.typed && <Field title="Type" mono value={d.type} list="uml-types" placeholder="Class" onChange={type => props.update({ type: type || undefined })} />}
+          {meta.typed && (d.kind === 'erAttribute'
+            ? <Field title="SQL type" mono value={d.type} list="sql-types" placeholder="VARCHAR(100)" onChange={type => props.update({ type: type || undefined })} />
+            : <Field title="Type" mono value={d.type} list="uml-types" placeholder="Class" onChange={type => props.update({ type: type || undefined })} />)}
         </div>
       )}
       {d.kind === 'part' && (
@@ -74,7 +93,7 @@ export default function UMLElementComponent(props: Props) {
           options={INTERACTION_OPERATORS.map(o => ({ value: o, label: `${o} — ${OPERATOR_HINTS[o]}` }))}
           onChange={operator => props.update({ operator })} />
       )}
-      {meta.named && d.kind !== 'partition' && d.kind !== 'subject' && (
+      {meta.named && d.kind !== 'partition' && d.kind !== 'subject' && d.kind !== 'structogram' && !FLOW_KINDS.has(d.kind) && !ER_KINDS.has(d.kind) && (
         <StereotypeField value={d.stereotype} catalogue={STEREOTYPES[d.kind] ?? []} used={props.usedStereotypes}
           onChange={stereotype => props.update({ stereotype: stereotype || undefined })} />
       )}
@@ -92,6 +111,22 @@ export default function UMLElementComponent(props: Props) {
           </p>
         </>
       )}
+      {d.kind === 'entity' && (
+        <CheckBox title="Weak entity" notation="double box" hint="Identified only together with its owner entity"
+          checked={!!d.isWeak} onChange={isWeak => props.update({ isWeak: isWeak || undefined })} />
+      )}
+      {d.kind === 'erRelationship' && (
+        <CheckBox title="Identifying relationship" notation="double diamond" hint="Connects a weak entity with its owner"
+          checked={!!d.isWeak} onChange={isWeak => props.update({ isWeak: isWeak || undefined })} />
+      )}
+      {d.kind === 'erAttribute' && (
+        <div className="grid grid-cols-2 gap-x-3">
+          <CheckBox title="Key" notation={<u>key</u>} hint="Part of the primary key" checked={!!d.isKey} onChange={isKey => props.update({ isKey: isKey || undefined })} />
+          <CheckBox title="Multi-valued" notation="double" hint="Several values per entity" checked={!!d.isMultivalued} onChange={isMultivalued => props.update({ isMultivalued: isMultivalued || undefined })} />
+          <CheckBox title="Derived" notation="dashed" hint="Computed from other attributes" checked={!!d.isDerived} onChange={isDerived => props.update({ isDerived: isDerived || undefined })} />
+        </div>
+      )}
+      {d.kind === 'erAttribute' && <p className="hint-text -mt-2">Connect it to its entity with an ER line. An attribute connected to another attribute is part of a composite attribute.</p>}
       {d.kind === 'history' && (
         <CheckBox title="Deep history" notation="H*" checked={!!d.isDeep} onChange={isDeep => props.update({ isDeep: isDeep || undefined })} />
       )}
@@ -110,7 +145,15 @@ export default function UMLElementComponent(props: Props) {
           <button type="button" className="icon-btn danger" title="Delete (Del)" onClick={props.onDelete}><TrashIcon /></button>
         </>
       }>
-      <section className="flex flex-col gap-2 border-t border-[var(--ui-border)] px-4 py-4">
+      {d.kind === 'structogram' && (
+        <section className="flex flex-col gap-2 border-t border-[var(--ui-border)] px-4 py-4">
+          <div className="section-title">Blocks <span className="font-normal tracking-normal">{allBlocks(d.blocks ?? []).length}</span></div>
+          <p className="hint-text -mt-1">Click a block in the diagram to select it here; double-click to edit its text.</p>
+          <StructogramEditor blocks={d.blocks ?? []} onChange={blocks => props.update({ blocks })}
+            selectedId={props.nsSelectedId} onSelect={id => props.onNSSelect?.(id)} focusRequest={props.nsFocus ?? 0} />
+        </section>
+      )}
+      {(d.kind !== 'structogram' || related.length > 0) && <section className="flex flex-col gap-2 border-t border-[var(--ui-border)] px-4 py-4">
         <div className="section-title">Relationships <span className="font-normal tracking-normal">{related.length}</span></div>
         {related.length === 0 && <p className="hint-text">Drag from a dot on the border onto another element to connect it.</p>}
         {related.map(e => {
@@ -125,7 +168,7 @@ export default function UMLElementComponent(props: Props) {
             </button>
           );
         })}
-      </section>
+      </section>}
     </PanelShell>
   );
 }

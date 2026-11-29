@@ -4,7 +4,7 @@ import type { UMLFlowEdge } from '../../api/Storage';
 import {
   endPropertiesToString, isAssociationLike, relationshipMeta, transitionLabel, type UMLAssociationEnd, type UMLRelationship,
 } from '../../api/Uml';
-import { useDiagramKind } from './DiagramContext';
+import { useAnalysis, useDiagramKind } from './DiagramContext';
 import { SEQUENCE_LAYOUT, messageRanks } from '../../api/Diagrams';
 import { MARKER, markerUrl } from './markerIds';
 import { getEdgeParams, getNodeIntersection, getSelfLoop, type XY } from './Utils';
@@ -24,7 +24,8 @@ function targetMarker(r: UMLRelationship): string | undefined {
     case 'deployment':
     case 'controlFlow':
     case 'objectFlow':
-    case 'transition': return MARKER.arrow;
+    case 'transition':
+    case 'flow': return MARKER.arrow;
     case 'extension': return MARKER.triangleFilled;
     case 'association':
     case 'link':
@@ -211,6 +212,8 @@ function GeneralEdge({ id, source, target, data, selected, style, sourceNode, ta
   sourceNode: InternalNode; targetNode: InternalNode; rank: number; parallel: number; pair: string;
 }) {
   const assocClassNode = useInternalNode(data?.associationClassId ?? '');
+  // OOA: navigability, ownership and end visibility are design decisions and are not shown.
+  const analysis = useAnalysis();
   if (!data) return null;
 
   const meta = relationshipMeta(data.kind);
@@ -244,11 +247,29 @@ function GeneralEdge({ id, source, target, data, selected, style, sourceNode, ta
     }
     path = `M ${s.x} ${s.y} L ${t.x} ${t.y}`;
     mid = { x: (s.x + t.x) / 2, y: (s.y + t.y) / 2 };
+    // ER: the cardinality is written beside the line, near the entity.
+    if (data.kind === 'erLink') {
+      const kindOf = (n: InternalNode) => (n.data as { kind?: string } | undefined)?.kind;
+      const [e, o] = kindOf(targetNode) === 'entity' ? [t, s] : kindOf(sourceNode) === 'entity' ? [s, t] : [mid, mid];
+      if (e !== mid) {
+        const len = Math.hypot(o.x - e.x, o.y - e.y) || 1;
+        const p0 = along(e, o, Math.min(26, len / 3));
+        const nx = -(o.y - e.y) / len;
+        const ny = (o.x - e.x) / len;
+        // Put the label on the upper / right side of the line.
+        const flip = ny > 0 || (ny === 0 && nx < 0) ? -1 : 1;
+        outward = { x: nx * flip, y: ny * flip };
+        mid = { x: p0.x + outward.x * 4, y: p0.y + outward.y * 4 };
+      }
+    }
   }
 
   const isCommMessage = data.kind === 'message';
-  const sm = isCommMessage ? undefined : sourceMarker(data);
-  const tm = isCommMessage ? undefined : targetMarker(data);
+  const shown = analysis && relationshipMeta(data.kind).hasEnds
+    ? { ...data, source: { ...data.source, navigability: undefined, visibility: undefined, ownedByOpposite: undefined }, target: { ...data.target, navigability: undefined, visibility: undefined, ownedByOpposite: undefined } }
+    : data;
+  const sm = isCommMessage ? undefined : sourceMarker(shown);
+  const tm = isCommMessage ? undefined : targetMarker(shown);
   const stroke = selected ? 'var(--uml-accent)' : 'var(--uml-line)';
 
   const keyword = data.stereotype?.trim() || meta.keyword;
@@ -283,13 +304,13 @@ function GeneralEdge({ id, source, target, data, selected, style, sourceNode, ta
     }
   };
   const dots = meta.hasEnds
-    ? ([[data.source, s, sm], [data.target, t, tm]] as const)
+    ? ([[shown.source, s, sm], [shown.target, t, tm]] as const)
       .filter(([end]) => end.ownedByOpposite)
       .map(([, at, marker]) => along(at, otherOf(at), decorationLength(marker)))
     : [];
   const showEnds = meta.hasEnds;
-  const src = endText(data.source);
-  const tgt = endText(data.target);
+  const src = endText(shown.source);
+  const tgt = endText(shown.target);
   // For self loops, sample a point on the curve instead of the straight line.
   const sp = showEnds ? endPositions(s, source === target ? { x: s.x, y: s.y - 60 } : t, borderSide(sourceNode, s)) : undefined;
   const tp = showEnds ? endPositions(t, source === target ? { x: t.x + 60, y: t.y } : s, borderSide(targetNode, t)) : undefined;
@@ -305,11 +326,15 @@ function GeneralEdge({ id, source, target, data, selected, style, sourceNode, ta
         style={{
           ...style,
           stroke,
-          strokeWidth: selected ? 2 : 1.4,
+          strokeWidth: data.kind === 'erLink' && data.isTotal ? 4.6 : selected ? 2 : 1.4,
           strokeDasharray: meta.dashed ? '7 5' : undefined,
           fill: 'none',
         }}
       />
+      {data.kind === 'erLink' && data.isTotal && (
+        // Total participation: a double line (the background colour cuts the thick stroke in two).
+        <path d={path} fill="none" stroke="var(--uml-bg)" strokeWidth={1.6} className="pointer-events-none" />
+      )}
       {acPath && (
         <path d={acPath} fill="none" stroke={stroke} strokeWidth={1.4} strokeDasharray="7 5" className="react-flow__edge-path" style={{ stroke }} />
       )}

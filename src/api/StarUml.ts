@@ -101,6 +101,9 @@ export type StarUmlPage = { name: string; kind?: DiagramKind; nodes: UMLFlowNode
 export function toStarUml(pages: StarUmlPage[], projectName = 'EasyGraphx'): StarUmlResult {
   const warnings: string[] = [];
   const project = el('Project', { name: projectName });
+  const skipped = pages.filter(p => !diagramMeta(p.kind).starUml);
+  if (skipped.length) warnings.push(`Not exported (not UML): ${skipped.map(p => `“${p.name}”`).join(', ')}. Use PNG, SVG or PDF for these.`);
+  pages = pages.filter(p => diagramMeta(p.kind).starUml);
   pages.forEach((page, i) => {
     const pageWarnings = exportPage(project, page, i === 0, pages.length > 1 ? page.name : 'Model');
     warnings.push(...(pages.length > 1 ? pageWarnings.map(w => `${page.name}: ${w}`) : pageWarnings));
@@ -295,6 +298,8 @@ function exportPage(project: Obj, page: StarUmlPage, isDefault: boolean, modelNa
         return s;
       }
       case 'metaclass': return el('UMLMetaClass', { name: text(d.name) });
+      // Flowchart and structogram elements have no UML counterpart (their diagrams are not exported).
+      default: return el('UMLAction', common);
     }
   }
 
@@ -783,7 +788,9 @@ function exportPage(project: Obj, page: StarUmlPage, isDefault: boolean, modelNa
 }
 
 export function exportStarUml(pages: StarUmlPage[], filename = 'project.mdj'): string[] {
-  if (pages.every(p => p.nodes.length === 0)) throw new Error('The project is empty.');
+  if (pages.every(p => p.nodes.length === 0 || !diagramMeta(p.kind).starUml)) {
+    throw new Error(pages.some(p => !diagramMeta(p.kind).starUml) ? 'Flowcharts, structograms and ER models are not UML; export them as PNG, SVG or PDF.' : 'The project is empty.');
+  }
   const { json, warnings } = toStarUml(pages, filename.replace(/\.mdj$/i, ''));
   downloadBlob(new Blob([json], { type: 'application/json;charset=utf-8' }), filename);
   return warnings;

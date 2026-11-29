@@ -18,21 +18,24 @@ import ElementView from './components/reactflow/ElementView';
 import UMLElementComponent from './components/uml/UMLElementComponent';
 import PaletteIcon from './components/PaletteIcon';
 import { NewDiagramMenu } from './components/DiagramSidebar';
-import { DiagramKindContext } from './components/reactflow/DiagramContext';
-import { SEQUENCE_LAYOUT, allowedRelationshipKinds, diagramMeta, paletteKey, paletteLabel, type DiagramKind, type PaletteItem } from './api/Diagrams';
+import { BehaviourContext, ClassLevelContext, DiagramKindContext, StructogramSelection, type BehaviourLink } from './components/reactflow/DiagramContext';
+import CodeDialog from './components/CodeDialog';
+import { codeMode, listBehaviours } from './api/CodeGen';
+import { buildPdf, type PdfPage } from './api/Pdf';
+import { SEQUENCE_LAYOUT, allowedRelationshipKinds, diagramMeta, diagramTools, paletteKey, paletteLabel, type DiagramKind, type PaletteItem } from './api/Diagrams';
 import { exampleDiagram } from './api/Examples';
 import {
-  createElementNode, createPage, demoDiagram, isContainerNode, downloadProject, loadProjectFromLocalStorage, makeEdge, nextDiagramName, pickDiagramFile,
+  createElementNode, createPage, demoDiagram, isContainerNode, downloadBlob, downloadProject, loadProjectFromLocalStorage, makeEdge, nextDiagramName, pickDiagramFile,
   safeFileName, saveProjectToLocalStorage, serialize, singlePageProject,
   type Diagram, type DiagramPage, type Project, type UMLFlowEdge, type UMLFlowNode,
 } from './api/Storage';
 import {
-  COMMON_MULTIPLICITIES, createClassifier, createElement, newId,
-  type UMLNodeData, type UMLRelationship, type UMLRelationshipKind,
+  COMMON_MULTIPLICITIES, cloneNSBlocks, createClassifier, createElement, newId,
+  type ClassLevel, type NSBlock, type UMLNodeData, type UMLRelationship, type UMLRelationshipKind,
 } from './api/Uml';
 import { autoLayout, packageDescendants } from './api/Layout';
 import { validateDiagram, type Issue } from './api/Validation';
-import { exportPng, exportSvg } from './api/Export';
+import { exportPng, exportSvg, rasterize } from './api/Export';
 import { exportStarUml, parseDiagramFile } from './api/StarUml';
 
 const nodeTypes: NodeTypes = { class: UMLClassNode, note: NoteView, package: PackageView, element: ElementView };
@@ -122,7 +125,7 @@ export default function App() {
   const [nodes, setNodes, onNodesChange] = useNodesState<UMLFlowNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<UMLFlowEdge>(initial.edges);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === 'collapsed');
-  const { screenToFlowPosition, fitView, setCenter, getViewport, setViewport } = useReactFlow<UMLFlowNode, UMLFlowEdge>();
+  const { screenToFlowPosition, fitView, setCenter, getViewport, setViewport, getNodes } = useReactFlow<UMLFlowNode, UMLFlowEdge>();
   /** Pan/zoom of every diagram visited in this session, restored when switching back. */
   const viewports = useRef(new Map<string, Viewport>());
   const rootRef = useRef<HTMLDivElement>(null);
@@ -132,6 +135,8 @@ export default function App() {
   const [connectionKind, setConnectionKind] = useState<UMLRelationshipKind>('association');
   const [menu, setMenu] = useState<ContextMenu>();
   const [toast, setToast] = useState<string>();
+  /** In-app confirmation (window.confirm is blocked in some embedded browsers and then silently says no). */
+  const [confirmState, setConfirmState] = useState<{ message: string; action: string; run: () => void }>();
 
   useEffect(() => localStorage.setItem(THEME_KEY, colorMode), [colorMode]);
   useEffect(() => localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? 'collapsed' : 'open'), [sidebarCollapsed]);
@@ -152,7 +157,13 @@ export default function App() {
   const diagramKind: DiagramKind = activePage.kind ?? 'class';
   const dMeta = diagramMeta(diagramKind);
   // The connection kind always belongs to the open diagram's type.
-  const effectiveConnectionKind = dMeta.relationships.includes(connectionKind) ? connectionKind : dMeta.relationships[0];
+  /** Class diagrams: analysis (OOA) or design (OOD) level. */
+  const classLevel: ClassLevel = diagramKind === 'class' && activePage.level === 'ooa' ? 'ooa' : 'ood';
+  const tools = diagramTools(diagramKind, classLevel);
+  const effectiveConnectionKind = tools.relationships.includes(connectionKind) ? connectionKind : tools.relationships[0];
+  const setClassLevel = useCallback((level: ClassLevel) => {
+    setPages(ps => ps.map(p => (p.id === activeId ? { ...p, level: level === 'ooa' ? 'ooa' : undefined } : p)));
+  }, [activeId]);
   /** All diagrams with the open one's live content. */
   const currentProject = useCallback((): Project => ({
     format: 'easygraphx', version: 3, activeId,
@@ -215,6 +226,12 @@ export default function App() {
     insertDiagram(createPage(nextDiagramName(pages, base), structuredClone(exampleDiagram(kind)), kind));
   }, [insertDiagram, pages]);
   const [examplePicker, setExamplePicker] = useState(false);
+  // Selected block of a structogram (canvas and outline editor share it).
+  const [nsSelection, setNsSelection] = useState<{ blockId?: string; focus: number }>({ focus: 0 });
+  const nsContext = useMemo(() => ({
+    blockId: nsSelection.blockId,
+    select: (blockId: string | undefined, focus?: boolean) => setNsSelection(s => ({ blockId, focus: focus ? s.focus + 1 : s.focus })),
+  }), [nsSelection.blockId]);
 
   const renameDiagram = useCallback((id: string, name: string) => {
     setPages(ps => ps.map(p => (p.id === id ? { ...p, name } : p)));
@@ -226,19 +243,24 @@ export default function App() {
     const names = new Set(pages.map(p => p.name));
     let name = `${source.name} copy`;
     for (let i = 2; names.has(name); i++) name = `${source.name} copy ${i}`;
-    insertDiagram(createPage(name, structuredClone({ nodes: source.nodes, edges: source.edges })), id);
+    // The copy keeps the diagram type (and the OOA / OOD level).
+    insertDiagram({ ...createPage(name, structuredClone({ nodes: source.nodes, edges: source.edges }), source.kind), ...(source.level ? { level: source.level } : {}) }, id);
   }, [activeId, pages, storedActive, insertDiagram]);
 
   const deleteDiagram = useCallback((id: string) => {
-    if (pages.length < 2) return;
     const page = pages.find(p => p.id === id);
     if (!page) return;
     const count = id === activeId ? nodes.length : page.nodes.length;
-    if (count > 0 && !window.confirm(`Delete the diagram “${page.name}” with ${count} element${count === 1 ? '' : 's'}?`)) return;
-    const i = pages.findIndex(p => p.id === id);
-    if (id === activeId) openPage(pages[i + 1] ?? pages[i - 1]);
-    setPages(ps => ps.filter(p => p.id !== id));
-    history.forget(id);
+    const run = () => {
+      const i = pages.findIndex(p => p.id === id);
+      // The last diagram is replaced by an empty one of the same type: a project always has one.
+      const replacement = pages.length < 2 ? createPage(nextDiagramName([], diagramMeta(page.kind).label.replace(/ diagram$/, '')), { nodes: [], edges: [] }, page.kind) : undefined;
+      if (id === activeId) openPage(replacement ?? pages[i + 1] ?? pages[i - 1]);
+      setPages(ps => (replacement ? [replacement] : ps.filter(p => p.id !== id)));
+      history.forget(id);
+    };
+    if (count === 0) run();
+    else setConfirmState({ message: `Delete the diagram “${page.name}” with ${count} element${count === 1 ? '' : 's'}?`, action: 'Delete', run });
   }, [pages, activeId, nodes.length, openPage, history]);
 
   const replaceProject = useCallback((p: Project) => {
@@ -315,13 +337,16 @@ export default function App() {
       setToast(`These elements cannot be connected in a ${dMeta.label.toLowerCase()}.`);
       return undefined;
     }
+    // OOA offers fewer relationship kinds than OOD.
+    const offered = allowed.filter(k => tools.relationships.includes(k) || k === 'anchor');
+    if (offered.length) allowed.splice(0, allowed.length, ...offered);
     const chosen = kind && allowed.includes(kind) ? kind : allowed[0];
     // Messages are appended at the end of the interaction.
     const order = chosen === 'message' ? Math.max(0, ...edges.map(e => e.data?.order ?? 0)) + 1 : undefined;
     const edge = makeEdge(source, target, chosen, order !== undefined ? { order } : {});
     setEdges(es => [...es.map(e => (e.selected ? { ...e, selected: false } : e)), edge]);
     return edge;
-  }, [effectiveConnectionKind, nodes, edges, setEdges, diagramKind, dMeta.label]);
+  }, [effectiveConnectionKind, nodes, edges, setEdges, diagramKind, dMeta.label, tools.relationships]);
 
   /** Swaps a message with its neighbour in interaction order (orders are renumbered 1..n). */
   const moveMessage = useCallback((id: string, delta: -1 | 1) => {
@@ -376,6 +401,8 @@ export default function App() {
     const set = new Set(ids);
     const copies = nodes.filter(n => set.has(n.id)).map(n => {
       const data = structuredClone(n.data) as UMLNodeData;
+      // Structogram blocks get new ids so selecting a block highlights it in one copy only.
+      if (data.__type__ === 'element' && data.blocks) data.blocks = cloneNSBlocks(data.blocks);
       if (data.__type__ === 'class') {
         data.name = `${data.name}Copy`;
         data.attributes = data.attributes.map(a => ({ ...a, id: newId('attr') }));
@@ -437,6 +464,7 @@ export default function App() {
     const root = rootRef.current;
     if (!root) return;
     clearSelection();
+    setNsSelection(s => ({ ...s, blockId: undefined }));
     // Let React clear the selection outline first.
     await new Promise(r => setTimeout(r, 60));
     const bg = getComputedStyle(root).getPropertyValue('--uml-bg').trim() || '#ffffff';
@@ -458,7 +486,127 @@ export default function App() {
   }, [currentProject]);
   const saveJson = useCallback(() => downloadProject(currentProject()), [currentProject]);
 
-  const issues = useMemo(() => validateDiagram(nodes, edges, diagramKind), [nodes, edges, diagramKind]);
+  // ---------------------------------------------------------------- PDF
+  const [busy, setBusy] = useState<string>();
+  /** Waits until React Flow has rendered and measured `count` nodes. */
+  const waitForNodes = useCallback(async (count: number) => {
+    for (let i = 0; i < 80; i++) {
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 25)));
+      const ns = getNodes();
+      if (ns.length === count && ns.every(n => n.measured?.width && n.measured?.height)
+        && (rootRef.current?.querySelectorAll('.react-flow__node').length ?? 0) === count) break;
+    }
+    // One more frame for the edges, which are drawn from the measured nodes.
+    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 60)));
+  }, [getNodes]);
+
+  const runPdfExport = useCallback(async (all: boolean) => {
+    const root = rootRef.current;
+    if (!root || busy) return;
+    const project = currentProject();
+    const list = all ? project.diagrams.filter(d => (d.id === activeId ? nodes.length : d.nodes.length) > 0) : [activePage];
+    if (list.length === 0 || (!all && nodes.length === 0)) { setToast('Nothing to export: the diagram is empty.'); return; }
+    setBusy(all ? 'Exporting all diagrams…' : 'Exporting PDF…');
+    // Printed pages use the light theme.
+    const wasDark = colorMode === 'dark';
+    if (wasDark) setColorMode('light');
+    setNsSelection(s => ({ ...s, blockId: undefined }));
+    const pdfPages: PdfPage[] = [];
+    const original = { id: activeId, nodes, edges, viewport: getViewport() };
+    clearSelection();
+    try {
+      await new Promise(r => setTimeout(r, 80));
+      const pdfBg = '#ffffff';
+      for (const page of list) {
+        if (page.id !== original.id) {
+          // Render the other diagram off the user's way: same canvas, restored afterwards.
+          setActiveId(page.id);
+          setNodes(page.nodes);
+          setEdges(page.edges);
+          await waitForNodes(page.nodes.length);
+        } else if (all) {
+          setActiveId(original.id);
+          setNodes(original.nodes.map(n => ({ ...n, selected: false })));
+          setEdges(original.edges.map(e => ({ ...e, selected: false })));
+          await waitForNodes(original.nodes.length);
+        }
+        const ns = getNodes();
+        const size = Math.max(1, ...ns.map(n => Math.abs(n.position.x) + (n.measured?.width ?? 0)), ...ns.map(n => Math.abs(n.position.y) + (n.measured?.height ?? 0)));
+        const scale = Math.max(1, Math.min(3, 3300 / size));
+        const { canvas } = await rasterize(root, ns, pdfBg, scale);
+        pdfPages.push({ title: page.name, subtitle: diagramMeta(page.kind).label, canvas, pixelRatio: scale });
+      }
+      const blob = await buildPdf(pdfPages, all ? 'EasyGraphx project' : activePage.name);
+      downloadBlob(blob, safeFileName(all ? 'diagrams' : activePage.name, 'pdf'));
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (all) {
+        setActiveId(original.id);
+        setNodes(original.nodes);
+        setEdges(original.edges);
+        setViewport(original.viewport);
+      }
+      if (wasDark) setColorMode('dark');
+      setBusy(undefined);
+    }
+  }, [busy, colorMode, currentProject, activeId, activePage, nodes, edges, getViewport, setViewport, clearSelection, setNodes, setEdges, waitForNodes, getNodes]);
+
+  // ---------------------------------------------------------------- code generation
+  const [codeOpen, setCodeOpen] = useState(false);
+  const canGenerate = !!codeMode(diagramKind, nodes);
+  const behaviours = useMemo(() => listBehaviours(currentProject().diagrams), [currentProject]);
+
+  /** Adds a diagram after the open one without opening it. */
+  const addPageQuietly = useCallback((page: DiagramPage) => {
+    setPages(ps => {
+      const i = ps.findIndex(p => p.id === activeId);
+      const next = [...ps];
+      next.splice(i < 0 ? next.length : i + 1, 0, page);
+      return next;
+    });
+  }, [activeId]);
+
+  const behaviourLink: BehaviourLink = useMemo(() => ({
+    behaviours,
+    create: (kind, title, signature) => {
+      const name = nextDiagramName(pages, title);
+      if (kind === 'structogram') {
+        const node = createElementNode(newId('structogram'), { x: 0, y: 0 }, createElement('structogram', { name: signature, blocks: [] }));
+        node.width = 360;
+        addPageQuietly(createPage(name, { nodes: [node], edges: [] }, 'structogram'));
+        setToast(`Created the structogram “${name}”. Open it to fill in the blocks.`);
+        return node.id;
+      }
+      const start = createElementNode(newId('terminator'), { x: 10, y: 0 }, createElement('terminator', { name: signature }));
+      const step = createElementNode(newId('process'), { x: 0, y: 100 }, createElement('process', { name: 'Operation' }));
+      const stop = createElementNode(newId('terminator'), { x: 10, y: 200 }, createElement('terminator', { name: 'End' }));
+      addPageQuietly(createPage(name, { nodes: [start, step, stop], edges: [makeEdge(start.id, step.id, 'flow'), makeEdge(step.id, stop.id, 'flow')] }, 'flowchart'));
+      setToast(`Created the program flowchart “${name}”. Open it to draw the flow.`);
+      return start.id;
+    },
+    open: id => {
+      const page = currentProject().diagrams.find(p => p.nodes.some(n => n.id === id));
+      if (!page) return;
+      if (page.id !== activeId) switchDiagram(page.id);
+      setNodes(ns => ns.map(n => ({ ...n, selected: n.id === id })));
+    },
+  }), [behaviours, pages, addPageQuietly, currentProject, activeId, switchDiagram, setNodes]);
+
+  /** Flowchart → new structogram diagram (one structogram per program). */
+  const createStructogramDiagram = useCallback((programs: { name: string; blocks: NSBlock[] }[]) => {
+    let x = 0;
+    const ns = programs.map(p => {
+      const n = createElementNode(newId('structogram'), { x, y: 0 }, createElement('structogram', { name: p.name, blocks: cloneNSBlocks(p.blocks) }));
+      n.width = 420;
+      x += 480;
+      return n;
+    });
+    setCodeOpen(false);
+    insertDiagram(createPage(nextDiagramName(pages, `${activePage.name} (structogram)`), { nodes: ns, edges: [] }, 'structogram'));
+  }, [insertDiagram, pages, activePage.name]);
+
+  const issues = useMemo(() => validateDiagram(nodes, edges, diagramKind, classLevel), [nodes, edges, diagramKind, classLevel]);
 
   const focusIssue = useCallback((issue: Issue) => {
     if (issue.nodeId) {
@@ -516,8 +664,10 @@ export default function App() {
       <UMLMarkers />
       <Toolbar
         connectionKind={effectiveConnectionKind}
-        palette={dMeta.palette}
-        relationshipKinds={dMeta.relationships}
+        palette={tools.palette}
+        relationshipKinds={tools.relationships}
+        classLevel={diagramKind === 'class' ? classLevel : undefined}
+        onClassLevel={setClassLevel}
         setConnectionKind={setConnectionKind}
         onAdd={item => addNode(item)}
         onLayout={() => { setNodes(ns => autoLayout(ns, edges, diagramKind)); setTimeout(fit, 50); }}
@@ -528,7 +678,7 @@ export default function App() {
         canRedo={history.canRedo}
         onNew={() => addDiagram(diagramKind)}
         onNewProject={() => {
-          if (window.confirm('Close all diagrams and start a new, empty project?')) replaceProject(singlePageProject({ nodes: [], edges: [] }, 'Diagram 1'));
+          setConfirmState({ message: 'Close all diagrams and start a new, empty project?', action: 'New project', run: () => replaceProject(singlePageProject({ nodes: [], edges: [] }, 'Diagram 1')) });
         }}
         onDemo={() => setExamplePicker(true)}
         onImport={() => {
@@ -540,12 +690,19 @@ export default function App() {
         onExportPng={() => runExport('png')}
         onExportSvg={() => runExport('svg')}
         onExportStarUml={runStarUmlExport}
+        onExportPdf={() => runPdfExport(false)}
+        onExportPdfAll={() => runPdfExport(true)}
+        onCode={canGenerate ? () => setCodeOpen(true) : undefined}
+        codeLabel={diagramKind === 'er' ? 'SQL' : 'Code'}
         isDark={isDark}
         onToggleTheme={() => setColorMode(isDark ? 'light' : 'dark')}
         issues={issues}
         onIssueClick={focusIssue}
       />
 
+      <DiagramKindContext.Provider value={diagramKind}>
+      <ClassLevelContext.Provider value={classLevel}>
+      <BehaviourContext.Provider value={behaviourLink}>
       <div className="flex min-h-0 grow flex-row">
         <DiagramSidebar
           diagrams={pages.map(p => ({ id: p.id, name: p.name, kind: p.kind, count: p.id === activeId ? nodes.length : p.nodes.length }))}
@@ -559,6 +716,7 @@ export default function App() {
           onDelete={deleteDiagram} />
         <main ref={canvasRef} className="relative min-w-0 grow">
           <DiagramKindContext.Provider value={diagramKind}>
+          <StructogramSelection.Provider value={nsContext}>
           <ReactFlow<UMLFlowNode, UMLFlowEdge>
             nodes={nodes}
             edges={edges}
@@ -591,6 +749,7 @@ export default function App() {
             <Controls position="bottom-left" showInteractive={false} />
             {nodes.length > 0 && <MiniMap position="bottom-left" style={{ marginLeft: 58, width: 168, height: 112 }} pannable zoomable />}
           </ReactFlow>
+          </StructogramSelection.Provider>
           </DiagramKindContext.Provider>
 
           {nodes.length === 0 && (
@@ -601,7 +760,7 @@ export default function App() {
                   {dMeta.description} Add elements from the toolbar or right-click the canvas. Drag from a dot on an element&apos;s border to connect it.
                 </p>
                 <div className="flex flex-row gap-2 pt-1">
-                  <button type="button" className="btn btn-primary" onClick={() => addNode(dMeta.palette[0])}>Add {paletteLabel(dMeta.palette[0]).toLowerCase()}</button>
+                  <button type="button" className="btn btn-primary" onClick={() => addNode(tools.palette[0])}>Add {paletteLabel(tools.palette[0]).toLowerCase()}</button>
                   <button type="button" className="btn btn-secondary" onClick={() => replaceDiagram({ format: 'easygraphx', version: 2, ...structuredClone(exampleDiagram(diagramKind)) })}>Load example</button>
                 </div>
               </div>
@@ -621,7 +780,7 @@ export default function App() {
             onSelectEdge={edgeId => select({ edgeId })}
             onSelectNode={nodeId => select({ nodeId })}
             onAddRelationship={(target, kind) => createEdge(selectedNode.id, target, kind)}
-            relationshipKinds={dMeta.relationships}
+            relationshipKinds={tools.relationships}
             usedStereotypes={used.classes} />
         )}
         {selectedNode?.type === 'element' && (
@@ -634,6 +793,9 @@ export default function App() {
             onDelete={() => deleteNodes([selectedNode.id])}
             onDuplicate={() => duplicateNodes([selectedNode.id])}
             onSelectEdge={edgeId => select({ edgeId })}
+            nsSelectedId={nsSelection.blockId}
+            onNSSelect={blockId => nsContext.select(blockId)}
+            nsFocus={nsSelection.focus}
             usedStereotypes={used.elements} />
         )}
         {selectedNode?.type === 'note' && (
@@ -666,12 +828,37 @@ export default function App() {
             usedStereotypes={used.relationships} />
         )}
       </div>
+      </BehaviourContext.Provider>
+      </ClassLevelContext.Provider>
+      </DiagramKindContext.Provider>
+
+      {codeOpen && (
+        <CodeDialog kind={diagramKind} analysis={diagramKind === 'class' && classLevel === 'ooa'} name={activePage.name} nodes={nodes} edges={edges} pages={currentProject().diagrams}
+          onClose={() => setCodeOpen(false)} onCreateStructogram={createStructogramDiagram} />
+      )}
+      {confirmState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={e => { if (e.target === e.currentTarget) setConfirmState(undefined); }}
+          onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setConfirmState(undefined); }}>
+          <div role="alertdialog" aria-modal="true" aria-label={confirmState.action} className="popover flex w-[26rem] max-w-full flex-col gap-4 !p-4">
+            <p className="text-[13.5px] leading-snug text-[var(--ui-text)]">{confirmState.message}</p>
+            <div className="flex flex-row justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setConfirmState(undefined)}>Cancel</button>
+              <button type="button" className="btn btn-danger" autoFocus onClick={() => { const r = confirmState.run; setConfirmState(undefined); r(); }}>{confirmState.action}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {busy && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20">
+          <div className="popover !px-4 !py-3 text-[13px] text-[var(--ui-text)]">{busy}</div>
+        </div>
+      )}
 
       {menu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setMenu(undefined)} onContextMenu={e => { e.preventDefault(); setMenu(undefined); }} />
           <div className="popover fixed z-50 flex min-w-52 flex-col" role="menu"
-            style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.max(8, Math.min(menu.y, window.innerHeight - (menu.nodeId ? 90 : 110 + dMeta.palette.length * 30))) }}>
+            style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.max(8, Math.min(menu.y, window.innerHeight - (menu.nodeId ? 90 : 110 + tools.palette.length * 30))) }}>
             {menu.nodeId ? (
               <>
                 <button type="button" className="menu-item" onClick={() => { duplicateNodes([menu.nodeId!]); setMenu(undefined); }}>
@@ -685,7 +872,7 @@ export default function App() {
             ) : (
               <>
                 <div className="menu-heading">Add here</div>
-                {dMeta.palette.map(item => (
+                {tools.palette.map(item => (
                   <button key={paletteKey(item)} type="button" className="menu-item"
                     onClick={() => { addNode(item, menu.flow); setMenu(undefined); }}>
                     <span className="text-[var(--ui-muted)]"><PaletteIcon item={item} /></span>{paletteLabel(item)}
@@ -716,6 +903,7 @@ export default function App() {
       )}
 
       <datalist id="uml-types">{typeNames.map(t => <option key={t} value={t} />)}</datalist>
+      <datalist id="sql-types">{['INTEGER', 'BIGINT', 'DECIMAL(10,2)', 'REAL', 'VARCHAR(100)', 'VARCHAR(255)', 'CHAR(10)', 'TEXT', 'DATE', 'TIME', 'TIMESTAMP', 'BOOLEAN'].map(t => <option key={t} value={t} />)}</datalist>
       <datalist id="uml-multiplicities">{COMMON_MULTIPLICITIES.map(m => <option key={m} value={m} />)}</datalist>
     </div>
   );
