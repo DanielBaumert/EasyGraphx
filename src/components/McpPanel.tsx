@@ -65,7 +65,7 @@ export default function McpPanel({ mcp }: { mcp: McpState }) {
           <PlugIcon />
           {mcp.enabled && <span className="absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full border border-[var(--ui-surface)]" style={{ background: color }} />}
         </span>
-        <span className="hidden lg:inline">MCP</span>
+        <span className="hidden xl:inline">MCP</span>
       </button>
       {open && (
         <>

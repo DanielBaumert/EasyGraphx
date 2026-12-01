@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { relationshipMeta, type ClassLevel, type UMLRelationshipKind } from '../api/Uml';
 import { paletteKey, paletteLabel, type PaletteItem } from '../api/Diagrams';
 import PaletteIcon from './PaletteIcon';
@@ -75,6 +75,103 @@ function MenuItem({ onClick, children, hint }: { onClick: () => void; children: 
   );
 }
 
+/** The palette buttons; notes and packages are separated from the diagram's own elements by a divider. */
+function paletteButtons(items: PaletteItem[], labels: boolean, onAdd?: (item: PaletteItem) => void) {
+  return items.map((item, i) => {
+    const label = paletteLabel(item);
+    const other = item.node === 'note' || item.node === 'package';
+    const prevOther = i > 0 && (items[i - 1].node === 'note' || items[i - 1].node === 'package');
+    return (
+      <div key={paletteKey(item)} className="flex shrink-0 flex-row items-center">
+        {i > 0 && other && !prevOther && <Divider />}
+        <button type="button" className="btn btn-ghost !px-2" title={`Add ${label.toLowerCase()}`} tabIndex={onAdd ? undefined : -1}
+          onClick={onAdd ? () => onAdd(item) : undefined}>
+          <PaletteIcon item={item} />
+          {labels ? <span>{label}</span> : <span className="sr-only">{label}</span>}
+        </button>
+      </div>
+    );
+  });
+}
+
+const MORE_WIDTH = 40;
+
+/**
+ * The element palette fills the free space of the toolbar: with labels when everything fits, otherwise icons
+ * only, and what still does not fit goes into a "more" menu (instead of being cut off). `tail` (the relationship
+ * picker) follows the palette.
+ */
+function Palette({ items, onAdd, tail }: { items: PaletteItem[]; onAdd: (item: PaletteItem) => void; tail: ReactNode }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const tailRef = useRef<HTMLDivElement>(null);
+  const labeledRef = useRef<HTMLDivElement>(null);
+  const iconsRef = useRef<HTMLDivElement>(null);
+  /** Invisible copy of the picker: its natural width, even while the visible one is squeezed. */
+  const tailCopyRef = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState({ labels: false, count: items.length });
+  const [more, setMore] = useState(false);
+
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const measure = () => {
+      const avail = box.clientWidth - (tailCopyRef.current?.offsetWidth ?? tailRef.current?.offsetWidth ?? 0);
+      const ends = (row: HTMLDivElement | null) => [...(row?.children ?? [])].map(c => (c as HTMLElement).offsetLeft + (c as HTMLElement).offsetWidth);
+      const labeled = ends(labeledRef.current);
+      const icons = ends(iconsRef.current);
+      const next = labeled.length && labeled[labeled.length - 1] <= avail ? { labels: true, count: items.length }
+        : icons.length && icons[icons.length - 1] <= avail ? { labels: false, count: items.length }
+          : { labels: false, count: Math.max(0, icons.findIndex(end => end > avail - MORE_WIDTH)) };
+      setLayout(l => (l.labels === next.labels && l.count === next.count ? l : next));
+    };
+    measure();
+    // Measure in the next frame: changing the layout inside the observer callback would trigger it again at once.
+    let frame = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); });
+    ro.observe(box);
+    return () => { ro.disconnect(); cancelAnimationFrame(frame); };
+  }, [items]);
+
+  const hidden = items.slice(layout.count);
+  return (
+    <div ref={boxRef} className="relative flex min-w-0 grow flex-row items-center">
+      {/* Invisible copies to measure both variants. */}
+      <div aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 h-0 w-0 overflow-hidden">
+        <div ref={labeledRef} className="flex w-max flex-row items-center gap-0.5 whitespace-nowrap">{items.length <= 8 && paletteButtons(items, true)}</div>
+        <div ref={iconsRef} className="flex w-max flex-row items-center gap-0.5 whitespace-nowrap">{paletteButtons(items, false)}</div>
+        <div ref={tailCopyRef} className="flex w-max flex-row items-center"><Divider />{tail}</div>
+      </div>
+
+      <div className="flex min-w-0 flex-row items-center gap-0.5">{paletteButtons(items.slice(0, layout.count), layout.labels, onAdd)}</div>
+      {hidden.length > 0 && (
+        <div className="relative shrink-0">
+          <button type="button" className="btn btn-ghost !px-2" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(m => !m)}
+            title={`${hidden.length} more element${hidden.length > 1 ? 's' : ''}`}>
+            <span className="text-[15px] leading-none">⋯</span>
+          </button>
+          {more && (
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setMore(false)} />
+              <div className="popover absolute left-0 top-[calc(100%+6px)] z-30 flex min-w-52 flex-col" role="menu">
+                {hidden.map(item => (
+                  <button key={paletteKey(item)} type="button" role="menuitem" className="menu-item" onClick={() => { setMore(false); onAdd(item); }}>
+                    <span className="text-[var(--ui-muted)]"><PaletteIcon item={item} /></span>{paletteLabel(item)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {/* The relationship picker may shrink (its text is cut) rather than overlap the buttons on the right. */}
+      <div ref={tailRef} className="flex min-w-0 shrink flex-row items-center">
+        <Divider />
+        {tail}
+      </div>
+    </div>
+  );
+}
+
 export default function Toolbar(p: ToolbarProps) {
   const [showIssues, setShowIssues] = useState(false);
   const errors = p.issues.filter(i => i.severity === 'error').length;
@@ -90,7 +187,7 @@ export default function Toolbar(p: ToolbarProps) {
       onKeyDown={e => e.stopPropagation()}>
       <div className="flex flex-row items-center gap-2 pl-1 pr-2 select-none">
         <span className="text-[var(--ui-accent)]"><ClassGlyph size={18} /></span>
-        <span className="text-sm font-semibold tracking-tight text-[var(--ui-text)]">EasyGraphx</span>
+        <span className="hidden text-sm font-semibold tracking-tight text-[var(--ui-text)] lg:inline">EasyGraphx</span>
       </div>
 
       <Menu label="File">
@@ -116,7 +213,7 @@ export default function Toolbar(p: ToolbarProps) {
       {p.classLevel && (
         <>
           <Divider />
-          <div className="seg w-[7.5rem] shrink-0" role="group" aria-label="Class diagram level">
+          <div className="seg w-[6rem] shrink-0 md:w-[7.5rem]" role="group" aria-label="Class diagram level">
             <button type="button" className="seg-item" aria-pressed={p.classLevel === 'ooa'} onClick={() => p.onClassLevel('ooa')}
               title="OOA – object-oriented analysis: the domain (classes, attribute names, responsibilities, associations), without design details">OOA</button>
             <button type="button" className="seg-item" aria-pressed={p.classLevel === 'ood'} onClick={() => p.onClassLevel('ood')}
@@ -125,50 +222,34 @@ export default function Toolbar(p: ToolbarProps) {
         </>
       )}
       <Divider />
-      <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onUndo} disabled={!p.canUndo} title="Undo (Ctrl+Z)"><UndoIcon /></button>
-      <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onRedo} disabled={!p.canRedo} title="Redo (Ctrl+Shift+Z)"><RedoIcon /></button>
-      <Divider />
-
-      <div className="flex min-w-0 flex-row items-center gap-0.5 no-scrollbar overflow-x-auto">
-        {p.palette.map((item, i) => {
-          const label = paletteLabel(item);
-          // Notes and packages are separated from the diagram's own elements.
-          const other = item.node === 'note' || item.node === 'package';
-          const prevOther = i > 0 && (p.palette[i - 1].node === 'note' || p.palette[i - 1].node === 'package');
-          return (
-            <div key={paletteKey(item)} className="flex flex-row items-center">
-              {i > 0 && other && !prevOther && <Divider />}
-              <button type="button" className="btn btn-ghost !px-2" title={`Add ${label.toLowerCase()}`} onClick={() => p.onAdd(item)}>
-                <PaletteIcon item={item} />
-                <span className={p.palette.length > 8 ? 'sr-only' : 'hidden 2xl:inline'}>{label}</span>
-              </button>
-            </div>
-          );
-        })}
+      {/* Narrow windows: undo / redo stay on Ctrl+Z / Ctrl+Y. */}
+      <div className="hidden shrink-0 flex-row items-center md:flex">
+        <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onUndo} disabled={!p.canUndo} title="Undo (Ctrl+Z)"><UndoIcon /></button>
+        <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onRedo} disabled={!p.canRedo} title="Redo (Ctrl+Shift+Z)"><RedoIcon /></button>
+        <Divider />
       </div>
-      <Divider />
 
-      {p.relationshipKinds.length > 0 && <label className="flex shrink-0 flex-row items-center gap-1.5 pl-1 text-[var(--ui-muted)]" title="Relationship kind for new connections">
-        <ConnectIcon />
-        <select value={p.connectionKind} aria-label="Relationship kind for new connections"
-          onChange={e => p.setConnectionKind(e.currentTarget.value as UMLRelationshipKind)}
-          className="input !h-[30px] !w-[11.5rem] !border-transparent !bg-transparent pr-7 font-medium hover:!bg-[var(--ui-hover)]">
-          {p.relationshipKinds.map(k => <option key={k} value={k}>{relationshipMeta(k).label}</option>)}
-        </select>
-      </label>}
-
-      <div className="grow" />
+      <Palette items={p.palette} onAdd={p.onAdd} tail={p.relationshipKinds.length > 0 && (
+        <label className="flex min-w-0 shrink flex-row items-center gap-1.5 pl-1 text-[var(--ui-muted)]" title="Relationship kind for new connections">
+          <span className="hidden lg:inline"><ConnectIcon /></span>
+          <select value={p.connectionKind} aria-label="Relationship kind for new connections"
+            onChange={e => p.setConnectionKind(e.currentTarget.value as UMLRelationshipKind)}
+            className="input !h-[30px] !w-[8rem] min-w-[4.5rem] shrink !border-transparent !bg-transparent pr-7 font-medium hover:!bg-[var(--ui-hover)] lg:!w-[9.5rem] xl:!w-[11.5rem]">
+            {p.relationshipKinds.map(k => <option key={k} value={k}>{relationshipMeta(k).label}</option>)}
+          </select>
+        </label>
+      )} />
 
       {p.onCode && (
         <button type="button" className="btn btn-ghost" onClick={p.onCode} title={p.codeLabel === 'SQL' ? 'Generate SQL tables' : 'Generate code'}>
-          <CodeIcon /><span className="hidden lg:inline">{p.codeLabel}</span>
+          <CodeIcon /><span className="hidden xl:inline">{p.codeLabel}</span>
         </button>
       )}
       <button type="button" className="btn btn-ghost" onClick={p.onLayout} title="Arrange hierarchically">
-        <LayoutIcon /><span className="hidden lg:inline">Auto layout</span>
+        <LayoutIcon /><span className="hidden xl:inline">Auto layout</span>
       </button>
       <button type="button" className="btn btn-ghost" onClick={p.onFit} title="Fit diagram to screen">
-        <FitIcon /><span className="hidden lg:inline">Fit</span>
+        <FitIcon /><span className="hidden xl:inline">Fit</span>
       </button>
       <McpPanel mcp={p.mcp} />
       <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onHelp} title="Documentation (F1)" aria-label="Documentation"><HelpIcon /></button>
@@ -180,7 +261,7 @@ export default function Toolbar(p: ToolbarProps) {
       <div className="relative ml-1">
         <button type="button" className="btn btn-ghost" aria-expanded={showIssues} onClick={() => setShowIssues(s => !s)} title="UML 2.5 validation">
           <span style={{ color: status.color }}>{status.icon}</span>
-          <span className="text-[var(--ui-text)]">{status.text}</span>
+          <span className="hidden text-[var(--ui-text)] md:inline">{status.text}</span>
         </button>
         {showIssues && (
           <>
