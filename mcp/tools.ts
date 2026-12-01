@@ -8,7 +8,7 @@ import {
 import {
   CLASSIFIER_KINDS, ELEMENT_KINDS, INTERACTION_OPERATORS, MESSAGE_SORTS, NS_KINDS, RELATIONSHIP_KINDS,
   attributeToString, constraintToString, createClassifier, createConstraint, createElement, createLiteral, elementMeta,
-  isAssociationLike, normalizeNSBlocks, operationToString, relationshipMeta,
+  isAssociationLike, isSymmetricRelationship, normalizeNSBlocks, operationToString, relationshipMeta,
   type NSBlock, type UMLAssociationEnd, type UMLClass, type UMLClassifierKind, type UMLElement, type UMLElementKind,
   type UMLInteractionOperator, type UMLMessageSort, type UMLRelationship, type UMLRelationshipKind,
 } from '../src/api/Uml';
@@ -406,7 +406,7 @@ function buildEdge(a: Json, page: DiagramPage, used: Set<string>): UMLFlowEdge {
   }
   const kind = kindArg ?? usable[0];
   if (kind !== 'message' && kind !== 'transition' && !bool(a.allow_duplicate)) {
-    const same = page.edges.find(e => e.data?.kind === kind && ((e.source === s.id && e.target === t.id) || (e.source === t.id && e.target === s.id)));
+    const same = page.edges.find(e => e.data?.kind === kind && ((e.source === s.id && e.target === t.id) || (isSymmetricRelationship(kind) && e.source === t.id && e.target === s.id)));
     if (same) throw new ToolError(`${nodeName(s)} and ${nodeName(t)} are already connected by this ${relationshipMeta(kind).label.toLowerCase()} (${same.id}). Update it, or pass allow_duplicate: true for a second one (e.g. two different roles).`);
   }
   const order = kind === 'message' ? (num(a.order) ?? Math.max(0, ...page.edges.map(e => e.data?.order ?? 0)) + 1) : undefined;

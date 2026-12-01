@@ -1,6 +1,6 @@
 import type { UMLFlowEdge, UMLFlowNode } from './Storage';
 import { allBlocks } from './Structogram';
-import { bodyLines, elementMeta, isAssociationLike, nsMeta, parseTimeline, relationshipMeta, type ClassLevel, type UMLClass, type UMLClassifierKind } from './Uml';
+import { bodyLines, elementMeta, isAssociationLike, isSymmetricRelationship, nsMeta, parseTimeline, relationshipMeta, type ClassLevel, type UMLClass, type UMLClassifierKind } from './Uml';
 import { allowedRelationshipKinds, diagramMeta, type DiagramKind } from './Diagrams';
 
 export type Issue = {
@@ -207,8 +207,10 @@ function duplicateRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Issue[] {
   const look = (e: UMLFlowEdge) => {
     const r = e.data!;
     const end = (x: typeof r.source) => [x.role, x.multiplicity].map(v => v?.trim() ?? '').join(':');
-    const [a, b] = e.source < e.target ? [r.source, r.target] : [r.target, r.source];
-    return [r.kind, [e.source, e.target].sort().join('|'), r.name?.trim(), r.stereotype?.trim(), r.guard?.trim(), end(a), end(b)].join('#');
+    // Directed relationships in opposite directions are different relationships.
+    const swap = isSymmetricRelationship(r.kind) && e.source > e.target;
+    const [a, b] = swap ? [r.target, r.source] : [r.source, r.target];
+    return [r.kind, (swap ? [e.target, e.source] : [e.source, e.target]).join('|'), r.name?.trim(), r.stereotype?.trim(), r.guard?.trim(), end(a), end(b)].join('#');
   };
   const seen = new Map<string, UMLFlowEdge[]>();
   for (const e of edges) {

@@ -508,6 +508,14 @@ export const RELATIONSHIP_KINDS: RelationshipMeta[] = [
 /** Relationship kinds whose ends carry role names and multiplicities. Only associations take association classes. */
 export const isAssociationLike = (kind: UMLRelationshipKind) => kind === 'association' || kind === 'aggregation' || kind === 'composition';
 
+/**
+ * Relationships that connect a pair of elements regardless of direction: a second one in the opposite
+ * direction is still a duplicate. For directed kinds (flows, dependencies, generalization, …) the
+ * opposite direction is a different relationship, e.g. the line back to a loop's decision.
+ */
+export const isSymmetricRelationship = (kind: UMLRelationshipKind) =>
+  isAssociationLike(kind) || kind === 'link' || kind === 'connector' || kind === 'communicationPath' || kind === 'erLink' || kind === 'anchor';
+
 export function relationshipMeta(kind: UMLRelationshipKind): RelationshipMeta {
   return RELATIONSHIP_KINDS.find(r => r.kind === kind) ?? RELATIONSHIP_KINDS[0];
 }

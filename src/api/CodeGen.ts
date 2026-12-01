@@ -83,14 +83,26 @@ const safeTypeName = (t: string) => {
   return /^[A-Za-z_][\w.]*(<[\w ,.<>[\]]*>)?(\[\])*$/.test(s) ? s : 'Object';
 };
 
+/** Date and time types of the model in each language (Rust has none in std: ISO text). */
+const DATE_TYPES: Record<string, Record<Lang, string>> = {
+  date: { java: 'LocalDate', csharp: 'DateOnly', python: 'date', typescript: 'Date', rust: 'String' },
+  time: { java: 'LocalTime', csharp: 'TimeOnly', python: 'time', typescript: 'Date', rust: 'String' },
+  datetime: { java: 'LocalDateTime', csharp: 'DateTime', python: 'datetime', typescript: 'Date', rust: 'String' },
+};
+DATE_TYPES.localdate = DATE_TYPES.date;
+DATE_TYPES.timestamp = DATE_TYPES.localdatetime = DATE_TYPES.datetime;
+const dateType = (t: string | undefined, lang: Lang) => DATE_TYPES[(t ?? '').trim().toLowerCase()]?.[lang];
+
 function typeName(t: string | undefined, lang: Lang, many = false): string {
   const k = kindOfType(t);
   let base: string;
+  const date = dateType(t, lang);
   if (lang === 'rust') {
-    const r = !t?.trim() ? 'i64' : ({ int: 'i64', double: 'f64', boolean: 'bool', string: 'String', other: safeTypeName(t) } as const)[k];
+    const r = !t?.trim() ? 'i64' : date ?? ({ int: 'i64', double: 'f64', boolean: 'bool', string: 'String', other: safeTypeName(t) } as const)[k];
     return many ? `Vec<${r}>` : r;
   }
   if (!t?.trim()) base = lang === 'java' ? 'Object' : lang === 'csharp' ? 'object' : lang === 'python' ? 'object' : 'unknown';
+  else if (date) base = date;
   else if (lang === 'csharp') base = ({ int: 'int', double: 'double', boolean: 'bool', string: 'string', other: safeTypeName(t) } as const)[k];
   else if (lang === 'java') base = ({ int: 'int', double: 'double', boolean: 'boolean', string: 'String', other: safeTypeName(t) } as const)[k];
   else if (lang === 'python') base = ({ int: 'int', double: 'float', boolean: 'bool', string: 'str', other: safeTypeName(t) } as const)[k];
@@ -112,6 +124,7 @@ const isMany = (m?: string) => {
 function defaultValue(t: string | undefined, lang: Lang, many = false): string {
   if (lang === 'rust') {
     if (many) return 'Vec::new()';
+    if (dateType(t, 'rust')) return 'String::new()';
     return ({ int: '0', double: '0.0', boolean: 'false', string: 'String::new()', other: 'Default::default()' } as const)[kindOfType(t)];
   }
   if (many) return lang === 'java' ? 'new ArrayList<>()' : lang === 'csharp' ? 'new()' : '[]';
@@ -581,6 +594,21 @@ function analyseClasses(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): ClassInfo[]
       }
     }
   }
+  const all = [...info.values()];
+  for (const ci of all) {
+    // A bare literal as default of an enumeration-typed attribute: OrderStatus.NEW.
+    for (const f of ci.fields) {
+      const en = all.find(x => x.c.kind === 'enumeration' && (x.c.name.trim() === f.type?.trim() || x.name === f.type?.trim()));
+      const v = f.value?.trim();
+      if (en && v && en.c.literals.some(l => ident(l.name) === v || l.name.trim() === v)) f.value = `${en.name}.${ident(v)}`;
+    }
+    // Every model type named in a field or signature is a reference (TypeScript imports).
+    const named = [...ci.fields.map(f => f.type), ...ci.c.methods.flatMap(o => [o.returnType, ...o.parameters.map(p => p.type)])];
+    for (const t of named) {
+      const words = (t ?? '').match(/[A-Za-z_]\w*/g) ?? [];
+      for (const w of words) { const other = all.find(x => x.name === w || x.c.name.trim() === w); if (other && other !== ci) ci.refs.add(other.id); }
+    }
+  }
   // Base classes first (Python needs them defined before use).
   const out: ClassInfo[] = [];
   const placed = new Set<string>();
@@ -609,9 +637,23 @@ function paramsOf(op: UMLOperation): UMLParameter[] {
 const isCtor = (op: UMLOperation, cls: string) => /^(constructor|create|__init__|init)$/i.test(op.name.trim()) || ident(op.name) === cls;
 
 /** The behaviour may end without a return although the operation has a result type. */
-function ensureReturn(lines: string[], value: string, lang: Lang, ind = '        ') {
+/** Every path through the blocks ends in a return: the last block returns, or is an if / case selection (with else) whose branches all do. */
+function alwaysReturns(blocks: NSBlock[]): boolean {
+  const last = blocks[blocks.length - 1];
+  if (!last) return false;
+  if (last.type === 'statement') return /^\s*return\b/i.test(last.text);
+  if (last.type === 'if') return (last.branches ?? []).length === 2 && last.branches!.every(b => alwaysReturns(b.blocks));
+  if (last.type === 'switch') {
+    const br = last.branches ?? [];
+    return br.some(b => /^(else|default|otherwise|sonst)$/i.test(b.label.trim())) && br.every(b => alwaysReturns(b.blocks));
+  }
+  return false;
+}
+
+/** A non-void body needs a result: adds a default return unless the program already returns on every path. */
+function ensureReturn(lines: string[], value: string, lang: Lang, ind = '        ', blocks?: NSBlock[]) {
   const last = lines[lines.length - 1]?.trim() ?? '';
-  if (/^return\b/.test(last)) return;
+  if (/^return\b/.test(last) || (blocks && alwaysReturns(blocks))) return;
   lines.push(`${ind}${lang === 'python' ? '#' : '//'} TODO: the diagram ends without a result`, `${ind}return ${value};`);
 }
 
@@ -635,7 +677,8 @@ function javaClass(ci: ClassInfo, impl: Impl, warnings: string[]): CodeFile {
   if (c.kind !== 'interface') {
     for (const f of ci.fields) {
       if (f.many) imports.add('java.util.List').add('java.util.ArrayList');
-      const init = f.value?.trim() ? ` = ${f.value.trim()}` : f.many ? ' = new ArrayList<>()' : '';
+      // A final field must be initialised: without a value from the model it gets the type's default.
+      const init = f.value?.trim() ? ` = ${f.value.trim()}` : f.many ? ' = new ArrayList<>()' : f.readOnly ? ` = ${defaultValue(f.type, 'java')}` : '';
       lines.push(`    ${javaVis(f.visibility)}${f.isStatic ? 'static ' : ''}${f.readOnly ? 'final ' : ''}${typeName(f.type, 'java', f.many)} ${f.name}${init};`);
     }
   }
@@ -654,7 +697,7 @@ function javaClass(ci: ClassInfo, impl: Impl, warnings: string[]): CodeFile {
     if (body) {
       const sc = newScope('java', op.isStatic ? [] : attrScope, params);
       lines.push(...functionBody(body.blocks, sc, 2));
-      if (!ctor && ret !== 'void') ensureReturn(lines, defaultValue(op.returnType, 'java', isMany(op.returnMultiplicity)), 'java');
+      if (!ctor && ret !== 'void') ensureReturn(lines, defaultValue(op.returnType, 'java', isMany(op.returnMultiplicity)), 'java', undefined, body.blocks);
       usesInput ||= sc.usesInput;
     } else {
       lines.push('        // TODO: implement');
@@ -669,6 +712,8 @@ function javaClass(ci: ClassInfo, impl: Impl, warnings: string[]): CodeFile {
   lines.push('}');
   if (ops.some(o => o.parameters.some(p => isMany(p.multiplicity)) || isMany(o.returnMultiplicity))) imports.add('java.util.List');
   void warnings;
+  const code = lines.join('\n');
+  for (const t of ['LocalDate', 'LocalTime', 'LocalDateTime']) if (new RegExp(`\\b${t}\\b`).test(code)) imports.add(`java.time.${t}`);
   const head = [...imports].sort().map(i => `import ${i};`);
   return { name: `${ci.name}.java`, code: [...head, ...(head.length ? [''] : []), ...lines, ''].join('\n') };
 }
@@ -746,7 +791,7 @@ function csClass(ci: ClassInfo, all: ClassInfo[], impl: Impl): CodeFile {
       const body = impl(op);
       if (body) {
         lines.push(...functionBody(body.blocks, newScope('csharp', op.isStatic ? [] : attrScope, params), 2));
-        if (!ctor && ret !== 'void') ensureReturn(lines, defaultValue(op.returnType, 'csharp', isMany(op.returnMultiplicity)), 'csharp');
+        if (!ctor && ret !== 'void') ensureReturn(lines, defaultValue(op.returnType, 'csharp', isMany(op.returnMultiplicity)), 'csharp', undefined, body.blocks);
       } else if (ctor) {
         lines.push('        // TODO: initialise');
       } else {
@@ -844,7 +889,7 @@ function rustClasses(classes: ClassInfo[], impl: Impl): CodeFile {
     const sc = newScope('rust', attrs, paramsOf(op));
     const body = withBody ? impl(op) : undefined;
     const lines = body ? functionBody(body.blocks, sc, ind.length / 4 + 1) : [];
-    if (body && op.returnType?.trim()) ensureReturn(lines, defaultValue(op.returnType, 'rust', isMany(op.returnMultiplicity)), 'rust', ind + '    ');
+    if (body && op.returnType?.trim()) ensureReturn(lines, defaultValue(op.returnType, 'rust', isMany(op.returnMultiplicity)), 'rust', ind + '    ', body.blocks);
     if (!body && withBody) lines.push(`${ind}    todo!()`);
     usesInput ||= sc.usesInput;
     const recv = op.isStatic ? [] : [op.isQuery ? '&self' : '&mut self'];
@@ -963,7 +1008,7 @@ function tsClass(ci: ClassInfo, all: ClassInfo[], impl: Impl): CodeFile {
     if (body) {
       const sc = newScope('typescript', op.isStatic ? [] : attrScope, params);
       lines.push(...functionBody(body.blocks, sc, 2));
-      if (!ctor && ret !== 'void') ensureReturn(lines, defaultValue(op.returnType, 'typescript', isMany(op.returnMultiplicity)), 'typescript');
+      if (!ctor && ret !== 'void') ensureReturn(lines, defaultValue(op.returnType, 'typescript', isMany(op.returnMultiplicity)), 'typescript', undefined, body.blocks);
       usesInput ||= sc.usesInput;
     } else {
       lines.push(ctor ? '        // TODO: initialise' : "        throw new Error('Not implemented');");
@@ -1035,6 +1080,8 @@ function pythonClasses(classes: ClassInfo[], impl: Impl): CodeFile {
   const head = ['"""Generated by EasyGraphx from the class diagram."""', '', 'from __future__ import annotations'];
   if (needs.abc) head.push('', 'from abc import ABC, abstractmethod');
   if (needs.enum) head.push(needs.abc ? 'from enum import Enum' : '\nfrom enum import Enum');
+  const dates = ['date', 'datetime', 'time'].filter(t => new RegExp(`(:|->|\\[)\\s*${t}\\b`).test(lines.join('\n')));
+  if (dates.length) head.push(`${needs.abc || needs.enum ? '' : '\n'}from datetime import ${dates.join(', ')}`);
   return { name: 'model.py', code: [...head, ...lines, ''].join('\n') };
 }
 

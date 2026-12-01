@@ -30,7 +30,7 @@ import {
   type Diagram, type DiagramPage, type Project, type UMLFlowEdge, type UMLFlowNode,
 } from './api/Storage';
 import {
-  COMMON_MULTIPLICITIES, cloneNSBlocks, relationshipMeta, createClassifier, createElement, newId,
+  COMMON_MULTIPLICITIES, cloneNSBlocks, isSymmetricRelationship, relationshipMeta, createClassifier, createElement, newId,
   type ClassLevel, type NSBlock, type UMLNodeData, type UMLRelationship, type UMLRelationshipKind,
 } from './api/Uml';
 import { autoLayout, packageDescendants } from './api/Layout';
@@ -421,7 +421,7 @@ export default function App() {
     // Messages and transitions repeat by nature; with Alt held a second one is added on purpose
     // (e.g. a billing and a delivery address).
     if (chosen !== 'message' && chosen !== 'transition' && !altDown.current) {
-      const same = edges.find(e => e.data?.kind === chosen && ((e.source === source && e.target === target) || (e.source === target && e.target === source)));
+      const same = edges.find(e => e.data?.kind === chosen && ((e.source === source && e.target === target) || (isSymmetricRelationship(chosen) && e.source === target && e.target === source)));
       if (same) {
         setEdges(es => es.map(e => (e.selected === (e.id === same.id) ? e : { ...e, selected: e.id === same.id })));
         setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)));
