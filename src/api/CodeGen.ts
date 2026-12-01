@@ -1,6 +1,7 @@
 import type { DiagramKind } from './Diagrams';
 import type { DiagramPage, UMLFlowEdge, UMLFlowNode } from './Storage';
 import { flowchartStarts, flowchartToBlocks } from './Flowchart';
+import { erSchema, schemaToSql } from './ErSql';
 import type { NSBlock, UMLAttribute, UMLClass, UMLOperation, UMLParameter, UMLVisibility } from './Uml';
 
 /**
@@ -1174,4 +1175,34 @@ export function codeMode(kind: DiagramKind, nodes: UMLFlowNode[]): 'classes' | '
   if (kind === 'er') return 'sql';
   if (kind === 'structogram' || kind === 'flowchart') return 'programs';
   return nodes.some(n => n.type === 'class') ? 'classes' : undefined;
+}
+
+/** The programs of a structogram or flowchart diagram (a flowchart is converted first; "Start" takes the diagram name). */
+export function diagramPrograms(kind: DiagramKind, nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagramName: string): { list: { name: string; blocks: NSBlock[] }[]; warnings: string[] } {
+  if (kind === 'structogram') {
+    return { list: nodes.flatMap(n => (n.type === 'element' && n.data.kind === 'structogram' ? [{ name: n.data.name.trim() || 'Program', blocks: n.data.blocks ?? [] }] : [])), warnings: [] };
+  }
+  const warnings: string[] = [];
+  const list = flowchartStarts(nodes, edges).map(s => {
+    const r = flowchartToBlocks(nodes, edges, s.id);
+    warnings.push(...r.warnings);
+    return { name: /^(start|begin|anfang|beginn)$/i.test(s.name) ? diagramName : s.name.replace(/^(start|begin|anfang|beginn)\s*:?\s*/i, ''), blocks: r.blocks };
+  });
+  return { list, warnings: [...new Set(warnings)] };
+}
+
+/** Code for any diagram that generates some: classes, programs or (ER) SQL; undefined for the others. */
+export function diagramCode(kind: DiagramKind, nodes: UMLFlowNode[], edges: UMLFlowEdge[], lang: Lang, diagramName: string, pages: DiagramPage[] = []): CodeResult | undefined {
+  const mode = codeMode(kind, nodes);
+  if (mode === 'sql') {
+    const schema = erSchema(nodes, edges);
+    return { files: [{ name: `${ident(diagramName, 'schema')}.sql`, code: schemaToSql(schema) }], warnings: schema.warnings };
+  }
+  if (mode === 'classes') return generateClassCode(nodes, edges, lang, pages);
+  if (mode === 'programs') {
+    const programs = diagramPrograms(kind, nodes, edges, diagramName);
+    const r = generateProgramCode(programs.list, lang, diagramName);
+    return { ...r, warnings: [...programs.warnings, ...r.warnings] };
+  }
+  return undefined;
 }

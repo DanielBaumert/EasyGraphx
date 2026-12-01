@@ -84,7 +84,7 @@ export default function CodeDialog(p: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={e => { if (e.target === e.currentTarget) p.onClose(); }}
-      onKeyDown={e => e.stopPropagation()}>
+      onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') p.onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label="Generated code"
         className="popover flex h-[min(46rem,calc(100vh-2rem))] w-[min(60rem,calc(100vw-2rem))] flex-col !p-0">
         <div className="flex flex-row items-center gap-3 border-b border-[var(--ui-border)] py-2 pl-4 pr-2">

@@ -20,6 +20,7 @@ import PaletteIcon from './components/PaletteIcon';
 import { NewDiagramMenu } from './components/DiagramSidebar';
 import { BehaviourContext, ClassLevelContext, DiagramKindContext, StructogramSelection, type BehaviourLink } from './components/reactflow/DiagramContext';
 import CodeDialog from './components/CodeDialog';
+import DocsDialog from './components/DocsDialog';
 import { codeMode, listBehaviours } from './api/CodeGen';
 import { buildPdf, type PdfPage } from './api/Pdf';
 import { SEQUENCE_LAYOUT, allowedRelationshipKinds, diagramMeta, diagramTools, paletteKey, paletteLabel, type DiagramKind, type PaletteItem } from './api/Diagrams';
@@ -46,6 +47,8 @@ const THEME_KEY = 'easygraphx.theme';
 const UML_PRIMITIVES = ['Boolean', 'Integer', 'Real', 'String', 'UnlimitedNatural'];
 const SIDEBAR_KEY = 'easygraphx.sidebar';
 const MCP_KEY = 'easygraphx.mcp';
+/** "a" or "an" before a label. */
+const article = (label: string) => (/^[aeiou]/i.test(label) ? 'an' : 'a');
 const MCP_PORT_KEY = 'easygraphx.mcpPort';
 
 type ContextMenu = { x: number; y: number; flow: { x: number; y: number }; nodeId?: string };
@@ -245,6 +248,8 @@ export default function App() {
     insertDiagram(createPage(nextDiagramName(pages, base), structuredClone(exampleDiagram(kind)), kind));
   }, [insertDiagram, pages]);
   const [examplePicker, setExamplePicker] = useState(false);
+  /** Open documentation page (a page id, '' for the last one read). */
+  const [docsPage, setDocsPage] = useState<string>();
   // Selected block of a structogram (canvas and outline editor share it).
   const [nsSelection, setNsSelection] = useState<{ blockId?: string; focus: number }>({ focus: 0 });
   const nsContext = useMemo(() => ({
@@ -709,6 +714,8 @@ export default function App() {
   // ---------------------------------------------------------------- shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // F1 opens the documentation of the open diagram type, also while typing.
+      if (e.key === 'F1') { e.preventDefault(); setDocsPage(diagramKind); return; }
       if (isTyping(e.target)) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -720,7 +727,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [history, duplicateNodes, nodes, saveJson, clearSelection]);
+  }, [history, duplicateNodes, nodes, saveJson, clearSelection, diagramKind]);
 
   const typeNames = useMemo(
     () => [...new Set([...UML_PRIMITIVES, ...nodes.flatMap(n => (n.type === 'class' && n.data.name.trim() ? [n.data.name.trim()] : []))])],
@@ -786,6 +793,7 @@ export default function App() {
         onToggleTheme={() => setColorMode(isDark ? 'light' : 'dark')}
         issues={issues}
         onIssueClick={focusIssue}
+        onHelp={() => setDocsPage(diagramKind)}
         mcp={{ enabled: mcpEnabled, status: mcpStatus, port: mcpPort, activity: mcpActivity, setEnabled: setMcpEnabled, setPort: setMcpPort }}
       />
 
@@ -844,7 +852,7 @@ export default function App() {
           {nodes.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
               <div className="surface pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-xl px-8 py-7 text-center">
-                <div className="text-[15px] font-semibold text-[var(--ui-text)]">Start a {dMeta.label.toLowerCase()}</div>
+                <div className="text-[15px] font-semibold text-[var(--ui-text)]">Start {article(dMeta.label)} {dMeta.label.toLowerCase()}</div>
                 <p className="hint-text">
                   {dMeta.description} Add elements from the toolbar or right-click the canvas. Drag from a dot on an element&apos;s border to connect it.
                 </p>
@@ -852,6 +860,7 @@ export default function App() {
                   <button type="button" className="btn btn-primary" onClick={() => addNode(tools.palette[0])}>Add {paletteLabel(tools.palette[0]).toLowerCase()}</button>
                   <button type="button" className="btn btn-secondary" onClick={() => replaceDiagram({ format: 'easygraphx', version: 2, ...structuredClone(exampleDiagram(diagramKind)) })}>Load example</button>
                 </div>
+                <button type="button" className="doc-link text-[12.5px]" onClick={() => setDocsPage(diagramKind)}>How does {article(dMeta.label)} {dMeta.label.toLowerCase()} work? (F1)</button>
               </div>
             </div>
           )}
@@ -976,6 +985,12 @@ export default function App() {
             )}
           </div>
         </>
+      )}
+
+      {docsPage !== undefined && (
+        <DocsDialog initialId={docsPage} onClose={() => setDocsPage(undefined)}
+          onOpenExample={kind => { setDocsPage(undefined); addExampleDiagram(kind); }}
+          onNewDiagram={kind => { setDocsPage(undefined); addDiagram(kind); }} />
       )}
 
       {examplePicker && (

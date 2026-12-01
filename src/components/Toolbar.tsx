@@ -6,7 +6,7 @@ import type { Issue } from '../api/Validation';
 import McpPanel, { type McpState } from './McpPanel';
 import {
   AlertCircle, AlertTriangle, CheckCircle, ChevronDown, ClassGlyph, CloseIcon, ConnectIcon, FitIcon, LayoutIcon, MoonIcon,
-  CodeIcon, RedoIcon, SunIcon, UndoIcon,
+  CodeIcon, HelpIcon, RedoIcon, SunIcon, UndoIcon,
 } from './basic/Icons';
 
 type ToolbarProps = {
@@ -42,6 +42,8 @@ type ToolbarProps = {
   issues: Issue[];
   onIssueClick: (issue: Issue) => void;
   mcp: McpState;
+  /** Opens the documentation. */
+  onHelp: () => void;
 };
 
 const Divider = () => <div className="mx-1.5 h-5 w-px shrink-0 bg-[var(--ui-border)]" />;
@@ -169,6 +171,7 @@ export default function Toolbar(p: ToolbarProps) {
         <FitIcon /><span className="hidden lg:inline">Fit</span>
       </button>
       <McpPanel mcp={p.mcp} />
+      <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onHelp} title="Documentation (F1)" aria-label="Documentation"><HelpIcon /></button>
       <Divider />
       <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onToggleTheme} title={p.isDark ? 'Light theme' : 'Dark theme'}>
         {p.isDark ? <SunIcon /> : <MoonIcon />}
