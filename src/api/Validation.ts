@@ -50,6 +50,7 @@ function maySpecialize(specific: UMLClassifierKind, general: UMLClassifierKind):
 export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind = 'class', level: ClassLevel = 'ood'): Issue[] {
   const issues: Issue[] = [];
   if (diagram === 'class') issues.push(...levelRules(nodes, edges, level));
+  issues.push(...duplicateRules(nodes, edges));
   const byId = new Map(nodes.map(n => [n.id, n]));
   const classifier = (id: string): UMLClass | undefined => {
     const n = byId.get(id);
@@ -194,6 +195,36 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diag
   };
   for (const id of parents.keys()) dfs(id, []);
 
+  return issues;
+}
+
+/** The same relationship drawn twice without anything that tells the copies apart (usually by accident). */
+function duplicateRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Issue[] {
+  const name = (id: string) => {
+    const n = nodes.find(x => x.id === id);
+    return n && 'name' in n.data && n.data.name ? n.data.name : 'an element';
+  };
+  const look = (e: UMLFlowEdge) => {
+    const r = e.data!;
+    const end = (x: typeof r.source) => [x.role, x.multiplicity].map(v => v?.trim() ?? '').join(':');
+    const [a, b] = e.source < e.target ? [r.source, r.target] : [r.target, r.source];
+    return [r.kind, [e.source, e.target].sort().join('|'), r.name?.trim(), r.stereotype?.trim(), r.guard?.trim(), end(a), end(b)].join('#');
+  };
+  const seen = new Map<string, UMLFlowEdge[]>();
+  for (const e of edges) {
+    if (!e.data || e.data.kind === 'message' || e.data.kind === 'transition' || e.data.kind === 'anchor') continue;
+    const k = look(e);
+    seen.set(k, [...(seen.get(k) ?? []), e]);
+  }
+  const issues: Issue[] = [];
+  for (const list of seen.values()) {
+    if (list.length < 2) continue;
+    const e = list[0];
+    issues.push({
+      severity: 'warning', edgeId: list[1].id,
+      message: `${name(e.source)} and ${name(e.target)} are connected by ${list.length} identical ${relationshipMeta(e.data!.kind).label.toLowerCase()}s. Delete the extra ones, or give them different names / roles.`,
+    });
+  }
   return issues;
 }
 

@@ -26,17 +26,18 @@ import { SEQUENCE_LAYOUT, allowedRelationshipKinds, diagramMeta, diagramTools, p
 import { exampleDiagram } from './api/Examples';
 import {
   createElementNode, createPage, demoDiagram, isContainerNode, downloadBlob, downloadProject, loadProjectFromLocalStorage, makeEdge, nextDiagramName, pickDiagramFile,
-  safeFileName, saveProjectToLocalStorage, serialize, singlePageProject,
+  parseProject, safeFileName, saveProjectToLocalStorage, serialize, serializeProject, singlePageProject,
   type Diagram, type DiagramPage, type Project, type UMLFlowEdge, type UMLFlowNode,
 } from './api/Storage';
 import {
-  COMMON_MULTIPLICITIES, cloneNSBlocks, createClassifier, createElement, newId,
+  COMMON_MULTIPLICITIES, cloneNSBlocks, relationshipMeta, createClassifier, createElement, newId,
   type ClassLevel, type NSBlock, type UMLNodeData, type UMLRelationship, type UMLRelationshipKind,
 } from './api/Uml';
 import { autoLayout, packageDescendants } from './api/Layout';
 import { validateDiagram, type Issue } from './api/Validation';
 import { exportPng, exportSvg, rasterize } from './api/Export';
 import { exportStarUml, parseDiagramFile } from './api/StarUml';
+import { MCP_DEFAULT_PORT, McpLink, type McpStatus } from './api/McpLink';
 
 const nodeTypes: NodeTypes = { class: UMLClassNode, note: NoteView, package: PackageView, element: ElementView };
 const edgeTypes: EdgeTypes = { uml: UMLEdge };
@@ -44,6 +45,8 @@ const snapGrid: [number, number] = [20, 20];
 const THEME_KEY = 'easygraphx.theme';
 const UML_PRIMITIVES = ['Boolean', 'Integer', 'Real', 'String', 'UnlimitedNatural'];
 const SIDEBAR_KEY = 'easygraphx.sidebar';
+const MCP_KEY = 'easygraphx.mcp';
+const MCP_PORT_KEY = 'easygraphx.mcpPort';
 
 type ContextMenu = { x: number; y: number; flow: { x: number; y: number }; nodeId?: string };
 
@@ -135,6 +138,22 @@ export default function App() {
   const [connectionKind, setConnectionKind] = useState<UMLRelationshipKind>('association');
   const [menu, setMenu] = useState<ContextMenu>();
   const [toast, setToast] = useState<string>();
+  /** Alt held while connecting: allow a second relationship of the same kind between two elements. */
+  const altDown = useRef(false);
+  useEffect(() => {
+    const track = (e: KeyboardEvent | MouseEvent) => { altDown.current = e.altKey; };
+    const reset = () => { altDown.current = false; };
+    window.addEventListener('keydown', track);
+    window.addEventListener('keyup', track);
+    window.addEventListener('mousemove', track);
+    window.addEventListener('blur', reset);
+    return () => {
+      window.removeEventListener('keydown', track);
+      window.removeEventListener('keyup', track);
+      window.removeEventListener('mousemove', track);
+      window.removeEventListener('blur', reset);
+    };
+  }, []);
   /** In-app confirmation (window.confirm is blocked in some embedded browsers and then silently says no). */
   const [confirmState, setConfirmState] = useState<{ message: string; action: string; run: () => void }>();
 
@@ -269,6 +288,63 @@ export default function App() {
     openPage(p.diagrams.find(d => d.id === p.activeId) ?? p.diagrams[0]);
   }, [history, openPage]);
 
+  // ---------------------------------------------------------------- MCP live connection
+  const [mcpPort, setMcpPort] = useState(() => {
+    const v = Number(localStorage.getItem(MCP_PORT_KEY));
+    return Number.isInteger(v) && v > 0 && v < 65536 ? v : MCP_DEFAULT_PORT;
+  });
+  const [mcpEnabled, setMcpEnabled] = useState(() => localStorage.getItem(MCP_KEY) === 'on');
+  const [mcpStatus, setMcpStatus] = useState<McpStatus>('off');
+  const [mcpActivity, setMcpActivity] = useState<{ tool: string; at: number }>();
+  useEffect(() => localStorage.setItem(MCP_KEY, mcpEnabled ? 'on' : 'off'), [mcpEnabled]);
+  useEffect(() => localStorage.setItem(MCP_PORT_KEY, String(mcpPort)), [mcpPort]);
+
+  /** Changes made by the AI: the touched diagrams come from the server, all others stay as they are here. */
+  const applyRemoteProject = useCallback((params: { project: unknown; changed: string[]; open?: string; tool?: string }) => {
+    const remote = parseProject(JSON.stringify(params.project));
+    const changed = new Set(params.changed);
+    const local = new Map(pages.map(p => [p.id, p.id === activeId ? storedActive() : p]));
+    const next = remote.diagrams.map(d => (changed.has(d.id) ? d : local.get(d.id) ?? d));
+    const target = next.find(d => d.id === (params.open ?? activeId)) ?? next.find(d => d.id === activeId) ?? next[0];
+    setPages(next);
+    for (const id of local.keys()) if (!next.some(d => d.id === id)) history.forget(id);
+    if (target.id !== activeId) openPage(target);
+    else if (changed.has(activeId)) {
+      // Keep the measured sizes until React Flow measures again, so edges don't jump.
+      // The selection stays, too.
+      const old = new Map(nodes.map(n => [n.id, n]));
+      setNodes(target.nodes.map(n => {
+        const o = old.get(n.id);
+        return o ? { ...n, ...(o.measured ? { measured: o.measured } : {}), ...(o.selected ? { selected: true } : {}) } : n;
+      }));
+      setEdges(target.edges);
+      if (nodes.length === 0 && target.nodes.length > 0) fitSoon();
+    }
+    if (params.tool) setMcpActivity({ tool: params.tool, at: Date.now() });
+  }, [pages, activeId, storedActive, history, openPage, nodes, setNodes, setEdges, fitSoon]);
+
+  const mcpHandlers = useRef({
+    getProject: () => ({ project: {}, sizes: {} as Record<string, [number, number]> }),
+    applyProject: applyRemoteProject,
+  });
+  mcpHandlers.current = {
+    getProject: () => ({
+      project: serializeProject(currentProject()),
+      sizes: Object.fromEntries(nodes.flatMap(n => (n.measured?.width && n.measured?.height ? [[n.id, [n.measured.width, n.measured.height]]] : []))),
+    }),
+    applyProject: applyRemoteProject,
+  };
+  const mcpLink = useMemo(() => new McpLink({
+    getProject: () => mcpHandlers.current.getProject(),
+    applyProject: p => mcpHandlers.current.applyProject(p),
+    onStatus: setMcpStatus,
+  }), []);
+  useEffect(() => {
+    if (!mcpEnabled) return;
+    mcpLink.start(mcpPort);
+    return () => mcpLink.stop();
+  }, [mcpLink, mcpEnabled, mcpPort]);
+
   // ---------------------------------------------------------------- selection
   const selectedNodes = nodes.filter(n => n.selected);
   const selectedEdges = edges.filter(e => e.selected);
@@ -341,12 +417,24 @@ export default function App() {
     const offered = allowed.filter(k => tools.relationships.includes(k) || k === 'anchor');
     if (offered.length) allowed.splice(0, allowed.length, ...offered);
     const chosen = kind && allowed.includes(kind) ? kind : allowed[0];
+    // The same relationship twice between the same elements is almost always an accidental second drag.
+    // Messages and transitions repeat by nature; with Alt held a second one is added on purpose
+    // (e.g. a billing and a delivery address).
+    if (chosen !== 'message' && chosen !== 'transition' && !altDown.current) {
+      const same = edges.find(e => e.data?.kind === chosen && ((e.source === source && e.target === target) || (e.source === target && e.target === source)));
+      if (same) {
+        setEdges(es => es.map(e => (e.selected === (e.id === same.id) ? e : { ...e, selected: e.id === same.id })));
+        setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)));
+        setToast(`These elements are already connected by this ${relationshipMeta(chosen).label.toLowerCase()} (selected). Hold Alt while dragging to add a second one.`);
+        return undefined;
+      }
+    }
     // Messages are appended at the end of the interaction.
     const order = chosen === 'message' ? Math.max(0, ...edges.map(e => e.data?.order ?? 0)) + 1 : undefined;
     const edge = makeEdge(source, target, chosen, order !== undefined ? { order } : {});
     setEdges(es => [...es.map(e => (e.selected ? { ...e, selected: false } : e)), edge]);
     return edge;
-  }, [effectiveConnectionKind, nodes, edges, setEdges, diagramKind, dMeta.label, tools.relationships]);
+  }, [effectiveConnectionKind, nodes, edges, setEdges, setNodes, diagramKind, dMeta.label, tools.relationships]);
 
   /** Swaps a message with its neighbour in interaction order (orders are renumbered 1..n). */
   const moveMessage = useCallback((id: string, delta: -1 | 1) => {
@@ -698,6 +786,7 @@ export default function App() {
         onToggleTheme={() => setColorMode(isDark ? 'light' : 'dark')}
         issues={issues}
         onIssueClick={focusIssue}
+        mcp={{ enabled: mcpEnabled, status: mcpStatus, port: mcpPort, activity: mcpActivity, setEnabled: setMcpEnabled, setPort: setMcpPort }}
       />
 
       <DiagramKindContext.Provider value={diagramKind}>

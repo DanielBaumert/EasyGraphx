@@ -3,6 +3,7 @@ import { relationshipMeta, type ClassLevel, type UMLRelationshipKind } from '../
 import { paletteKey, paletteLabel, type PaletteItem } from '../api/Diagrams';
 import PaletteIcon from './PaletteIcon';
 import type { Issue } from '../api/Validation';
+import McpPanel, { type McpState } from './McpPanel';
 import {
   AlertCircle, AlertTriangle, CheckCircle, ChevronDown, ClassGlyph, CloseIcon, ConnectIcon, FitIcon, LayoutIcon, MoonIcon,
   CodeIcon, RedoIcon, SunIcon, UndoIcon,
@@ -40,6 +41,7 @@ type ToolbarProps = {
   onToggleTheme: () => void;
   issues: Issue[];
   onIssueClick: (issue: Issue) => void;
+  mcp: McpState;
 };
 
 const Divider = () => <div className="mx-1.5 h-5 w-px shrink-0 bg-[var(--ui-border)]" />;
@@ -166,6 +168,7 @@ export default function Toolbar(p: ToolbarProps) {
       <button type="button" className="btn btn-ghost" onClick={p.onFit} title="Fit diagram to screen">
         <FitIcon /><span className="hidden lg:inline">Fit</span>
       </button>
+      <McpPanel mcp={p.mcp} />
       <Divider />
       <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onToggleTheme} title={p.isDark ? 'Light theme' : 'Dark theme'}>
         {p.isDark ? <SunIcon /> : <MoonIcon />}

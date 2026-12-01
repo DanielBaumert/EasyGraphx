@@ -7,7 +7,7 @@ import {
 import { useAnalysis, useDiagramKind } from './DiagramContext';
 import { SEQUENCE_LAYOUT, messageRanks } from '../../api/Diagrams';
 import { MARKER, markerUrl } from './markerIds';
-import { getEdgeParams, getNodeIntersection, getSelfLoop, type XY } from './Utils';
+import { getEdgeParams, getNodeIntersection, getParallelEdgeParams, getSelfLoop, type XY } from './Utils';
 
 /** Marker at the target end, determined by the relationship kind. */
 function targetMarker(r: UMLRelationship): string | undefined {
@@ -233,17 +233,16 @@ function GeneralEdge({ id, source, target, data, selected, style, sourceNode, ta
     const p = getEdgeParams(sourceNode, targetNode);
     s = { x: p.sx, y: p.sy };
     t = { x: p.tx, y: p.ty };
-    // Parallel edges (e.g. transitions back and forth) are shifted sideways so they don't overlap.
-    // Communication messages share one line on purpose (the link) and stack their labels instead.
+    // Parallel edges (e.g. transitions back and forth) are shifted sideways so they don't overlap;
+    // they still start and end on the node borders. Communication messages share one line on purpose
+    // (the link) and stack their labels instead.
     const [index, count] = pair.split('/').map(Number);
     if (count > 1 && data.kind !== 'message') {
-      const [a, b] = source < target ? [s, t] : [t, s];
-      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      const off = (index - (count - 1) / 2) * PARALLEL_GAP;
-      const n = { x: (-(b.y - a.y) / len) * off, y: ((b.x - a.x) / len) * off };
-      s = { x: s.x + n.x, y: s.y + n.y };
-      t = { x: t.x + n.x, y: t.y + n.y };
-      if (off !== 0) outward = { x: n.x / Math.abs(off), y: n.y / Math.abs(off) };
+      // The same side for both directions: measured from the node with the smaller id.
+      const q = getParallelEdgeParams(sourceNode, targetNode, index, count, PARALLEL_GAP, source > target);
+      s = { x: q.sx, y: q.sy };
+      t = { x: q.tx, y: q.ty };
+      if (q.offset !== 0) outward = { x: q.normal.x * Math.sign(q.offset), y: q.normal.y * Math.sign(q.offset) };
     }
     path = `M ${s.x} ${s.y} L ${t.x} ${t.y}`;
     mid = { x: (s.x + t.x) / 2, y: (s.y + t.y) / 2 };

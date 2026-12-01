@@ -25,3 +25,6 @@ dist-ssr
 .gitignore
 
 app.asar
+
+# MCP server build
+dist-mcp

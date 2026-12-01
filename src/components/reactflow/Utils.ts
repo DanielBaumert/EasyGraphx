@@ -91,6 +91,53 @@ export function getEdgeParams(source: GeometryNode, target: GeometryNode) {
   };
 }
 
+function inside(node: GeometryNode, p: XY): boolean {
+  const { w, h } = size(node);
+  const c = getNodeCenter(node);
+  const dx = (p.x - c.x) / (w / 2 || 1);
+  const dy = (p.y - c.y) / (h / 2 || 1);
+  const shape = outline(node);
+  if (shape === 'ellipse') return dx * dx + dy * dy <= 1;
+  if (shape === 'diamond') return Math.abs(dx) + Math.abs(dy) <= 1;
+  return Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+}
+
+/** Where a ray from `from` (inside the node) in direction `dir` leaves the node's outline. */
+function exitPoint(node: GeometryNode, from: XY, dir: XY, max: number): XY {
+  let lo = 0, hi = max;
+  for (let i = 0; i < 32; i++) {
+    const mid = (lo + hi) / 2;
+    if (inside(node, { x: from.x + dir.x * mid, y: from.y + dir.y * mid })) lo = mid; else hi = mid;
+  }
+  return { x: from.x + dir.x * lo, y: from.y + dir.y * lo };
+}
+
+/**
+ * End points of the `index`-th of `count` parallel edges between two nodes. The lines are shifted
+ * sideways (`gap` apart, less if they would not fit) and still start and end on the node borders.
+ * `normal` is the unit vector of the shift (positive side).
+ */
+export function getParallelEdgeParams(source: GeometryNode, target: GeometryNode, index: number, count: number, gap: number, flip: boolean) {
+  const cs = getNodeCenter(source);
+  const ct = getNodeCenter(target);
+  const len = Math.hypot(ct.x - cs.x, ct.y - cs.y) || 1;
+  const u = { x: (ct.x - cs.x) / len, y: (ct.y - cs.y) / len };
+  const n = flip ? { x: u.y, y: -u.x } : { x: -u.y, y: u.x };
+  // How far the centre can move along the normal and stay inside the node: all shifted lines must start inside both.
+  const across = (node: GeometryNode) => {
+    const { w, h } = size(node);
+    return Math.min(Math.abs(n.x) > 1e-6 ? w / 2 / Math.abs(n.x) : Infinity, Math.abs(n.y) > 1e-6 ? h / 2 / Math.abs(n.y) : Infinity);
+  };
+  const room = 0.8 * Math.min(across(source), across(target));
+  const step = count > 1 ? Math.min(gap, (2 * room) / (count - 1)) : 0;
+  const off = (index - (count - 1) / 2) * step;
+  const ps = { x: cs.x + n.x * off, y: cs.y + n.y * off };
+  const pt = { x: ct.x + n.x * off, y: ct.y + n.y * off };
+  const s = exitPoint(source, ps, u, len);
+  const t = exitPoint(target, pt, { x: -u.x, y: -u.y }, len);
+  return { sx: s.x, sy: s.y, tx: t.x, ty: t.y, normal: n, offset: off };
+}
+
 /** Loop on the top-right corner for reflexive relationships. */
 export function getSelfLoop(node: GeometryNode) {
   const { w, h } = size(node);

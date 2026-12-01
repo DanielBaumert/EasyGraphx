@@ -6,16 +6,19 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && npm run build:mcp",
+    "build:mcp": "esbuild mcp/server.ts --bundle --platform=node --format=esm --target=node20 --minify-syntax --outfile=dist-mcp/easygraphx-mcp.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "license": "MIT",
   "devDependencies": {
     "@eslint/js": "^9.32.0",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.1.9",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.25.8",
     "eslint": "^9.32.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
