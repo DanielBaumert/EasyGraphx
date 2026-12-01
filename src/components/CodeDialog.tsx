@@ -6,6 +6,8 @@ import { flowchartStarts, flowchartToBlocks } from '../api/Flowchart';
 import { downloadBlob, safeFileName, type DiagramPage, type UMLFlowEdge, type UMLFlowNode } from '../api/Storage';
 import type { NSBlock } from '../api/Uml';
 import { zip } from '../api/Zip';
+import { langOfFile } from '../api/Highlight';
+import CodeView from './CodeView';
 import { AlertTriangle, CheckIcon, CloseIcon, CopyIcon } from './basic/Icons';
 
 type Props = {
@@ -113,9 +115,10 @@ export default function CodeDialog(p: Props) {
         )}
 
         <div className="flex min-h-0 grow flex-row">
-          <pre className="m-0 min-w-0 grow overflow-auto bg-[var(--ui-surface-2)] px-4 py-3 font-mono text-[12.5px] leading-[1.55] text-[var(--ui-text)] select-text" tabIndex={0}>
-            {file?.code ?? ''}
-          </pre>
+          <div className="flex min-w-0 grow" tabIndex={0}>
+            <CodeView code={file?.code ?? ''} lang={file ? langOfFile(file.name) : undefined} raw lineNumbers
+              className="min-w-0 grow bg-[var(--ui-surface-2)] px-4 py-3 text-[12.5px] leading-[1.55] text-[var(--ui-text)]" />
+          </div>
           {schema && (
             <div className="flex w-72 shrink-0 flex-col gap-2 overflow-y-auto border-l border-[var(--ui-border)] px-4 py-3">
               <div className="section-title">Relational schema</div>

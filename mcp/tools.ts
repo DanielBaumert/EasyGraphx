@@ -17,8 +17,10 @@ import {
   type DiagramPage, type Project, type UMLFlowEdge, type UMLFlowNode,
 } from '../src/api/Storage';
 import { parseAttribute, parseOperation } from '../src/api/Notation';
+import { PATTERNS, instantiatePattern } from '../src/api/Patterns';
 import { autoLayout } from '../src/api/Layout';
 import { validateDiagram } from '../src/api/Validation';
+import { crossDiagramIssues } from '../src/api/CrossCheck';
 import { LANGS, codeMode, generateClassCode, generateProgramCode, listBehaviours, type Lang } from '../src/api/CodeGen';
 import { erSchema, schemaToSql } from '../src/api/ErSql';
 import { flowchartStarts, flowchartToBlocks } from '../src/api/Flowchart';
@@ -817,6 +819,29 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'insert_pattern',
+    title: 'Insert a design pattern',
+    description: `Inserts the classes and relationships of a design pattern into a class diagram (then rename them to the domain with update_element). Patterns: ${PATTERNS.map(p => `${p.id} (${p.name})`).join(', ')}.`,
+    inputSchema: obj({
+      diagram: DIAGRAM_ARG,
+      pattern: { type: 'string', enum: PATTERNS.map(p => p.id) },
+      x: { type: 'number' }, y: { type: 'number' },
+    }, ['pattern']),
+    run: (a, { project, changes }) => {
+      const page = findDiagram(project, a.diagram);
+      if (page.kind !== 'class') throw new ToolError('Design patterns go into class diagrams.');
+      const pattern = PATTERNS.find(p => p.id === str(a.pattern));
+      if (!pattern) throw new ToolError(`Unknown pattern. Patterns: ${PATTERNS.map(p => p.id).join(', ')}.`);
+      const bottom = page.nodes.length ? Math.max(...page.nodes.map(n => n.position.y + estimateSize(n).h)) + 80 : 0;
+      const left = page.nodes.length ? Math.min(...page.nodes.map(n => n.position.x)) : 0;
+      const { nodes, edges } = instantiatePattern(pattern, { x: num(a.x) ?? left, y: num(a.y) ?? bottom });
+      page.nodes = [...page.nodes, ...nodes];
+      page.edges = [...page.edges, ...edges];
+      changes.changed.add(page.id);
+      return { pattern: pattern.name, elements: nodes.map(n => ({ id: n.id, type: nodeType(n), name: nodeName(n) || undefined })), relationships: edges.length };
+    },
+  },
+  {
     name: 'link_operation',
     title: 'Implement an operation by a structogram or flowchart',
     description: 'Links an operation of a class to a structogram (its element) or a flowchart (its start terminal) so that generate_code produces the method body. Omit implementation to unlink.',
@@ -855,7 +880,7 @@ export const TOOLS: Tool[] = [
     readOnly: true,
     run: (a, { project }) => {
       const page = findDiagram(project, a.diagram);
-      const issues = validateDiagram(page.nodes, page.edges, page.kind, page.level === 'ooa' ? 'ooa' : 'ood');
+      const issues = [...validateDiagram(page.nodes, page.edges, page.kind, page.level === 'ooa' ? 'ooa' : 'ood'), ...crossDiagramIssues(page, project.diagrams)];
       return { diagram: page.name, valid: issues.length === 0, issues: issues.map(i => compact({ severity: i.severity, message: i.message, element: i.nodeId, relationship: i.edgeId })) };
     },
   },

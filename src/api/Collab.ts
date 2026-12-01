@@ -4,7 +4,34 @@
  * e.g. through a chat. The host connects to every guest and forwards their messages to the others (star).
  */
 
+import { deflate, fromB64, inflate, toB64 } from './Compress';
+
 export const STUN_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+
+/** Optional TURN server (relays the traffic when the networks allow no direct connection). */
+export type TurnConfig = { url: string; username: string; credential: string };
+const TURN_KEY = 'easygraphx.turn';
+
+export function loadTurn(): TurnConfig | undefined {
+  try {
+    const t = JSON.parse(localStorage.getItem(TURN_KEY) ?? 'null');
+    return t && typeof t.url === 'string' && /^turns?:/.test(t.url) ? { url: t.url, username: String(t.username ?? ''), credential: String(t.credential ?? '') } : undefined;
+  } catch { return undefined; }
+}
+
+/** Saves (or with an empty URL removes) the TURN server; returns an error text for an invalid URL. */
+export function saveTurn(t: TurnConfig): string | undefined {
+  const url = t.url.trim();
+  if (!url) { localStorage.removeItem(TURN_KEY); return undefined; }
+  if (!/^turns?:[^\s]+$/.test(url)) return 'The URL must start with turn: or turns:, e.g. turn:turn.example.org:3478';
+  localStorage.setItem(TURN_KEY, JSON.stringify({ url, username: t.username.trim(), credential: t.credential }));
+  return undefined;
+}
+
+export function iceServers(): RTCIceServer[] {
+  const turn = loadTurn();
+  return turn ? [...STUN_SERVERS, { urls: turn.url, username: turn.username || undefined, credential: turn.credential || undefined }] : STUN_SERVERS;
+}
 
 export type Participant = { id: string; name: string; color: string };
 
@@ -14,6 +41,10 @@ export type CollabMessage =
   | { t: 'snapshot'; project: unknown }
   | { t: 'patch'; from: string; patch: unknown }
   | { t: 'cursor'; from: string; page: string; x: number; y: number }
+  /** What a participant sees: diagram, centre of the view (diagram coordinates) and zoom. */
+  | { t: 'view'; from: string; page: string; x: number; y: number; zoom: number }
+  /** A participant starts / stops presenting: the others follow their view. */
+  | { t: 'present'; from: string; on: boolean }
   | { t: 'bye'; from: string };
 
 export type CollabRole = 'host' | 'guest';
@@ -25,19 +56,6 @@ const CHUNK = 15_000;
 const MAX_MESSAGE = 32 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------- connection codes
-
-async function deflate(text: string): Promise<Uint8Array> {
-  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function inflate(bytes: Uint8Array): Promise<string> {
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Response(stream).text();
-}
-
-const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const fromB64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 type CodePayload = { kind: 'invite' | 'answer'; invite: string; sdp: string };
 
@@ -106,11 +124,13 @@ export class CollabSession {
   }
 
   private newPeer(invite: string): Link {
-    const pc = new RTCPeerConnection({ iceServers: STUN_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: iceServers() });
     const link: Link = { pc, invite };
     pc.addEventListener('connectionstatechange', () => {
       if (pc.connectionState === 'failed') {
-        this.ev.onError('The connection failed. Both sides need internet access; very strict networks (some company or mobile networks) block direct connections.');
+        this.ev.onError(loadTurn()
+          ? 'The connection failed, also through the TURN server. Check its address and login (Network settings).'
+          : 'The connection failed. Very strict networks (some company or mobile networks) block direct connections – a TURN server helps (Network settings).');
         this.drop(invite);
       } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
         this.drop(invite);
@@ -156,7 +176,7 @@ export class CollabSession {
       this.ev.onChange();
     }
     // The host forwards what one guest says to all other guests (sender ids are fixed to the link).
-    if (this.role === 'host' && (msg.t === 'patch' || msg.t === 'cursor' || msg.t === 'bye')) {
+    if (this.role === 'host' && (msg.t === 'patch' || msg.t === 'cursor' || msg.t === 'bye' || msg.t === 'view' || msg.t === 'present')) {
       msg.from = link.who?.id ?? linkId;
       this.broadcast(msg as CollabMessage, linkId);
     }

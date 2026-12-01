@@ -35,23 +35,25 @@ export const CODE_EXAMPLES: Partial<Record<DiagramKind, CodeExamples>> = {
         java: `// file ui/OrderView.java
 package ui;
 
-import domain.Order;      // «import» ui → domain
+import domain.Order; // «import» ui → domain
 
 public class OrderView {
+
     private Order order;
 }`,
         python: `# file ui/order_view.py
-from domain.order import Order   # «import» ui → domain
+from domain.order import Order  # «import» ui → domain
 
 
 class OrderView:
     def __init__(self, order: Order) -> None:
         self.order = order`,
         typescript: `// file ui/OrderView.ts
-import { Order } from '../domain/Order';   // «import» ui → domain
+// «import» ui → domain
+import { Order } from '../domain/Order';
 
 export class OrderView {
-  constructor(private order: Order) { }
+  constructor(private order: Order) {}
 }`,
       },
     }],
@@ -62,18 +64,18 @@ export class OrderView {
     snippets: [{
       caption: 'alice : Customer places o1 : Order',
       code: {
-        java: `Customer alice = new Customer("Alice");   // alice : Customer, name = "Alice"
-Order o1 = new Order(42.0);               // o1 : Order, total = 42.0
-o1.setStatus(Status.OPEN);                // status = OPEN
-alice.addOrder(o1);                       // the link "places"`,
-        python: `alice = Customer(name="Alice")   # alice : Customer
-o1 = Order(total=42.0)           # o1 : Order
+        java: `Customer alice = new Customer("Alice"); // alice : Customer, name = "Alice"
+Order o1 = new Order(42.0); // o1 : Order, total = 42.0
+o1.setStatus(Status.OPEN); // status = OPEN
+alice.addOrder(o1); // the link "places"`,
+        python: `alice = Customer(name="Alice")  # alice : Customer
+o1 = Order(total=42.0)  # o1 : Order
 o1.status = Status.OPEN
-alice.orders.append(o1)          # the link "places"`,
-        typescript: `const alice = new Customer('Alice');   // alice : Customer
-const o1 = new Order(42.0);            // o1 : Order
+alice.orders.append(o1)  # the link "places"`,
+        typescript: `const alice = new Customer('Alice'); // alice : Customer
+const o1 = new Order(42.0); // o1 : Order
 o1.status = Status.Open;
-alice.orders.push(o1);                 // the link "places"`,
+alice.orders.push(o1); // the link "places"`,
       },
     }],
   },
@@ -106,12 +108,12 @@ public class WebShop {
     def place(self, cart: Cart) -> Order: ...
 
 
-class OrderService:            # provides IOrders
+class OrderService:  # provides IOrders
     def place(self, cart: Cart) -> Order:
         return Order()
 
 
-class WebShop:                 # requires IOrders
+class WebShop:  # requires IOrders
     def __init__(self, orders: IOrders) -> None:
         self._orders = orders
 
@@ -124,14 +126,20 @@ shop = WebShop(OrderService())`,
   place(cart: Cart): Order;
 }
 
-class OrderService implements IOrders {   // provides IOrders
-  place(cart: Cart): Order { return new Order(); }
+// provides IOrders
+class OrderService implements IOrders {
+  place(cart: Cart): Order {
+    return new Order();
+  }
 }
 
-class WebShop {                             // requires IOrders
-  constructor(private readonly orders: IOrders) { }
+// requires IOrders
+class WebShop {
+  constructor(private readonly orders: IOrders) {}
 
-  checkout(cart: Cart): void { this.orders.place(cart); }
+  checkout(cart: Cart): void {
+    this.orders.place(cart);
+  }
 }
 
 const shop = new WebShop(new OrderService());`,
@@ -165,28 +173,30 @@ const shop = new WebShop(new OrderService());`,
       caption: 'Car with e : Engine and w : Wheel [4], connected by the axle',
       code: {
         java: `public class Car {
-    private final Engine e = new Engine();            // part e : Engine
-    private final Wheel[] w = new Wheel[4];           // part w : Wheel [4]
+
+    private final Engine e = new Engine(); // part e : Engine
+    private final Wheel[] w = new Wheel[4]; // part w : Wheel [4]
 
     public Car() {
         for (int i = 0; i < w.length; i++) {
             w[i] = new Wheel();
-            e.connect(w[i]);                          // connector "axle"
+            e.connect(w[i]); // connector "axle"
         }
     }
 }`,
         python: `class Car:
     def __init__(self) -> None:
-        self.e = Engine()                         # part e : Engine
-        self.w = [Wheel() for _ in range(4)]      # part w : Wheel [4]
+        self.e = Engine()  # part e : Engine
+        self.w = [Wheel() for _ in range(4)]  # part w : Wheel [4]
         for wheel in self.w:
-            self.e.connect(wheel)                 # connector "axle"`,
+            self.e.connect(wheel)  # connector "axle"`,
         typescript: `class Car {
-  private readonly e = new Engine();                                // part e : Engine
-  private readonly w = Array.from({ length: 4 }, () => new Wheel()); // part w : Wheel [4]
+  private readonly e = new Engine(); // part e : Engine
+  // part w : Wheel [4]
+  private readonly w = Array.from({ length: 4 }, () => new Wheel());
 
   constructor() {
-    this.w.forEach(wheel => this.e.connect(wheel));                 // connector "axle"
+    this.w.forEach(wheel => this.e.connect(wheel)); // connector "axle"
   }
 }`,
       },
@@ -199,27 +209,30 @@ const shop = new WebShop(new OrderService());`,
       caption: '«Entity» {table = "products"} and «Id» applied to a class',
       code: {
         java: `@Entity
-@Table(name = "products")       // «Entity» table = "products"
+@Table(name = "products") // «Entity» table = "products"
 public class Product {
-    @Id                         // «Id»
+
+    @Id // «Id»
     private Long sku;
+
     private String name;
 }`,
-        csharp: `[Table("products")]             // «Entity» table = "products"
+        csharp: `[Table("products")] // «Entity» table = "products"
 public class Product
 {
-    [Key]                       // «Id»
+    [Key] // «Id»
     public long Sku { get; set; }
     public string Name { get; set; } = "";
 }`,
-        python: `@entity(table="products")       # «Entity» table = "products"
+        python: `@entity(table="products")  # «Entity» table = "products"
 @dataclass
 class Product:
-    sku: int = field(metadata={"id": True})   # «Id»
+    sku: int = field(metadata={"id": True})  # «Id»
     name: str = ""`,
-        typescript: `@Entity({ name: 'products' })   // «Entity» table = "products"
+        typescript: `// «Entity» table = "products"
+@Entity({ name: 'products' })
 class Product {
-  @PrimaryColumn()              // «Id»
+  @PrimaryColumn() // «Id»
   sku!: number;
 
   @Column()
@@ -251,13 +264,13 @@ class Product {
 
 @Test void customerCanPlaceAnOrder() { /* … */ }`,
         python: `class WebShopService:
-    def browse_catalog(self) -> list[Product]: ...                      # Browse catalog
+    def browse_catalog(self) -> list[Product]: ...  # Browse catalog
 
-    def place_order(self, customer, cart, voucher=None) -> Order:       # Place order
-        if voucher is not None:                                         # «extend» Apply voucher
+    def place_order(self, customer, cart, voucher=None) -> Order:  # Place order
+        if voucher is not None:  # «extend» Apply voucher
             cart.apply(voucher)
         order = self._create_order(customer, cart)
-        self._pay(order)                                                # «include» Pay
+        self._pay(order)  # «include» Pay
         return order
 
 
@@ -287,11 +300,15 @@ test('customer can place an order', () => { /* … */ });`,
     receive(order);
     // fork: both actions run concurrently
     CompletableFuture<Void> pick = CompletableFuture.runAsync(() -> pickItems(order));
-    CompletableFuture<Void> invoice = CompletableFuture.runAsync(() -> sendInvoice(order));
-    CompletableFuture.allOf(pick, invoice).get();   // join: wait for both
-    if (order.isPaid()) {                           // decision [paid]
+    CompletableFuture<Void> invoice = CompletableFuture.runAsync(() ->
+        sendInvoice(order)
+    );
+    CompletableFuture.allOf(pick, invoice).get(); // join: wait for both
+    // decision [paid]
+    if (order.isPaid()) {
         ship(order);
-    } else {                                        // [else]
+        // [else]
+    } else {
         cancel(order);
     }
 }`,
@@ -299,17 +316,19 @@ test('customer can place an order', () => { /* … */ });`,
     receive(order)
     # fork … join: run both, wait for both
     await asyncio.gather(pick_items(order), send_invoice(order))
-    if order.is_paid:          # decision [paid]
+    if order.is_paid:  # decision [paid]
         ship(order)
-    else:                      # [else]
+    else:  # [else]
         cancel(order)`,
         typescript: `async function processOrder(order: Order): Promise<void> {
   receive(order);
   // fork … join: run both, wait for both
   await Promise.all([pickItems(order), sendInvoice(order)]);
-  if (order.paid) {            // decision [paid]
+  // decision [paid]
+  if (order.paid) {
     ship(order);
-  } else {                     // [else]
+    // [else]
+  } else {
     cancel(order);
   }
 }`,
@@ -322,24 +341,57 @@ test('customer can place an order', () => { /* … */ });`,
     snippets: [{
       caption: 'The example: Idle –start [ready] / init()→ Running (entry / startMotor, exit / stopMotor) ⇄ Paused',
       code: {
-        java: `enum State { IDLE, RUNNING, PAUSED, FINAL }
+        java: `enum State {
+    IDLE,
+    RUNNING,
+    PAUSED,
+    FINAL,
+}
 
 class Machine {
-    private State state = State.IDLE;                 // initial → Idle
 
-    void start() {                                    // trigger start
-        if (state == State.IDLE && ready()) {         // [ready]
-            init();                                   // effect / init()
+    private State state = State.IDLE; // initial → Idle
+
+    // trigger start
+    void start() {
+        // [ready]
+        if (state == State.IDLE && ready()) {
+            init(); // effect / init()
             enterRunning();
         }
     }
 
-    void pause()  { if (state == State.RUNNING) { stopMotor(); state = State.PAUSED; } }   // exit / stopMotor
-    void resume() { if (state == State.PAUSED) enterRunning(); }
-    void stop()   { if (state == State.RUNNING) { stopMotor(); state = State.IDLE; } }
-    void shutdown() { if (state == State.RUNNING) { stopMotor(); state = State.FINAL; } }
+    // exit / stopMotor
+    void pause() {
+        if (state == State.RUNNING) {
+            stopMotor();
+            state = State.PAUSED;
+        }
+    }
 
-    private void enterRunning() { state = State.RUNNING; startMotor(); }   // entry / startMotor
+    void resume() {
+        if (state == State.PAUSED) enterRunning();
+    }
+
+    void stop() {
+        if (state == State.RUNNING) {
+            stopMotor();
+            state = State.IDLE;
+        }
+    }
+
+    void shutdown() {
+        if (state == State.RUNNING) {
+            stopMotor();
+            state = State.FINAL;
+        }
+    }
+
+    // entry / startMotor
+    private void enterRunning() {
+        state = State.RUNNING;
+        startMotor();
+    }
 }`,
         python: `class State(Enum):
     IDLE = auto()
@@ -350,16 +402,16 @@ class Machine {
 
 class Machine:
     def __init__(self) -> None:
-        self.state = State.IDLE                        # initial → Idle
+        self.state = State.IDLE  # initial → Idle
 
-    def start(self) -> None:                           # trigger start
+    def start(self) -> None:  # trigger start
         if self.state is State.IDLE and self.ready():  # [ready]
-            self.init()                                # effect / init()
+            self.init()  # effect / init()
             self._enter_running()
 
     def pause(self) -> None:
         if self.state is State.RUNNING:
-            self.stop_motor()                          # exit / stopMotor
+            self.stop_motor()  # exit / stopMotor
             self.state = State.PAUSED
 
     def resume(self) -> None:
@@ -368,21 +420,27 @@ class Machine:
 
     def _enter_running(self) -> None:
         self.state = State.RUNNING
-        self.start_motor()                             # entry / startMotor`,
+        self.start_motor()  # entry / startMotor`,
         typescript: `type State = 'Idle' | 'Running' | 'Paused' | 'Final';
 
 class Machine {
-  private state: State = 'Idle';                   // initial → Idle
+  private state: State = 'Idle'; // initial → Idle
 
-  start(): void {                                  // trigger start
-    if (this.state === 'Idle' && this.ready()) {   // [ready]
-      this.init();                                 // effect / init()
+  // trigger start
+  start(): void {
+    // [ready]
+    if (this.state === 'Idle' && this.ready()) {
+      this.init(); // effect / init()
       this.enterRunning();
     }
   }
 
   pause(): void {
-    if (this.state === 'Running') { this.stopMotor(); this.state = 'Paused'; }   // exit / stopMotor
+    // exit / stopMotor
+    if (this.state === 'Running') {
+      this.stopMotor();
+      this.state = 'Paused';
+    }
   }
 
   resume(): void {
@@ -391,7 +449,7 @@ class Machine {
 
   private enterRunning(): void {
     this.state = 'Running';
-    this.startMotor();                             // entry / startMotor
+    this.startMotor(); // entry / startMotor
   }
 }`,
       },
@@ -419,15 +477,17 @@ Token login(User user) {
 // an asynchronous message would not wait:
 CompletableFuture.runAsync(() -> client.notify());`,
         python: `# in Client (c)
-token = server.login(user)           # synchronous call; the reply is "token"
+token = server.login(user)  # synchronous call; the reply is "token"
+
 
 # in Server (s)
 def login(self, user: User) -> Token:
     rows = self.cache.get(user)
-    if rows is None:                 # opt [not cached]
-        rows = self.db.query(user)   # s → db: query(), reply "rows"
-    self.client.notify()             # s → c: notify()
-    return Token(rows)               # reply "token"
+    if rows is None:  # opt [not cached]
+        rows = self.db.query(user)  # s → db: query(), reply "rows"
+    self.client.notify()  # s → c: notify()
+    return Token(rows)  # reply "token"
+
 
 # an asynchronous message would not wait:
 asyncio.create_task(client.notify())`,
@@ -464,12 +524,13 @@ void login(User user) {
     client.notify();       // 3: notify()
 }`,
         python: `# in Client
-server.login(user)         # 1: login(user)
+server.login(user)  # 1: login(user)
+
 
 # in Server
 def login(self, user: User) -> None:
-    self.db.query(user)    # 2: query()
-    self.client.notify()   # 3: notify()`,
+    self.db.query(user)  # 2: query()
+    self.client.notify()  # 3: notify()`,
         typescript: `// in Client
 server.login(user);        // 1: login(user)
 
@@ -488,11 +549,17 @@ login(user: User): void {
       caption: 'door: Closed → Open for 120 ms → Closed',
       code: {
         java: `door.setState(DoorState.OPEN);
-scheduler.schedule(() -> door.setState(DoorState.CLOSED), 120, TimeUnit.MILLISECONDS);`,
+scheduler.schedule(
+    () -> door.setState(DoorState.CLOSED),
+    120,
+    TimeUnit.MILLISECONDS
+);`,
         python: `door.state = DoorState.OPEN
 loop.call_later(0.120, lambda: setattr(door, "state", DoorState.CLOSED))`,
         typescript: `door.state = 'Open';
-setTimeout(() => { door.state = 'Closed'; }, 120);`,
+setTimeout(() => {
+  door.state = 'Closed';
+}, 120);`,
       },
     }],
   },
@@ -503,18 +570,19 @@ setTimeout(() => { door.state = 'Closed'; }, 120);`,
       caption: 'ref Authenticate → [ok] ref Place order / [failed] end',
       code: {
         java: `void checkout(User user, Cart cart) {
-    if (!authenticate(user)) {      // ref Authenticate, decision [failed]
-        return;                     // final node
+    // ref Authenticate, decision [failed]
+    if (!authenticate(user)) {
+        return; // final node
     }
-    placeOrder(user, cart);         // [ok] ref Place order
+    placeOrder(user, cart); // [ok] ref Place order
 }`,
         python: `def checkout(user: User, cart: Cart) -> None:
-    if not authenticate(user):      # ref Authenticate, [failed]
+    if not authenticate(user):  # ref Authenticate, [failed]
         return
-    place_order(user, cart)         # [ok] ref Place order`,
+    place_order(user, cart)  # [ok] ref Place order`,
         typescript: `function checkout(user: User, cart: Cart): void {
-  if (!authenticate(user)) return;  // ref Authenticate, [failed]
-  placeOrder(user, cart);           // [ok] ref Place order
+  if (!authenticate(user)) return; // ref Authenticate, [failed]
+  placeOrder(user, cart); // [ok] ref Place order
 }`,
       },
     }],
@@ -579,30 +647,42 @@ const STRUCTURE: DiagramKind[] = ['class', 'package', 'component', 'compositeStr
 export const ELEMENT_CODE: Record<string, ConceptCode> = {
   class: { kinds: STRUCTURE, code: {
     java: `public class Customer {
-    private String name;                              // - name : String
-    public String getName() { return name; }          // + getName() : String
+
+    private String name; // - name : String
+
+    // + getName() : String
+    public String getName() {
+        return name;
+    }
 }`,
     csharp: `public class Customer
 {
-    private string name = "";                         // - name : String
-    public string GetName() => name;                  // + getName() : String
+    private string name = ""; // - name : String
+
+    public string GetName() => name; // + getName() : String
 }`,
     python: `class Customer:
     def __init__(self, name: str) -> None:
-        self.__name = name                            # - name : String
+        self.__name = name  # - name : String
 
-    def get_name(self) -> str:                        # + getName() : String
+    def get_name(self) -> str:  # + getName() : String
         return self.__name`,
     typescript: `class Customer {
-  private name = '';                                  // - name : String
-  getName(): string { return this.name; }             // + getName() : String
+  private name = ''; // - name : String
+  // + getName() : String
+  getName(): string {
+    return this.name;
+  }
 }`,
     rust: `pub struct Customer {
-    name: String,                                     // - name : String
+    name: String, // - name : String
 }
 
 impl Customer {
-    pub fn get_name(&self) -> &str { &self.name }     // + getName() : String
+    // + getName() : String
+    pub fn get_name(&self) -> &str {
+        &self.name
+    }
 }`,
   } },
   interface: { kinds: STRUCTURE, code: {
@@ -624,17 +704,35 @@ impl Customer {
 }`,
   } },
   enumeration: { kinds: [...STRUCTURE, 'profile'], code: {
-    java: 'public enum Color { RED, GREEN, BLUE }',
-    csharp: 'public enum Color { Red, Green, Blue }',
+    java: `public enum Color {
+    RED,
+    GREEN,
+    BLUE,
+}`,
+    csharp: `public enum Color
+{
+    Red,
+    Green,
+    Blue,
+}`,
     python: `class Color(Enum):
     RED = auto()
     GREEN = auto()
     BLUE = auto()`,
-    typescript: 'enum Color { Red, Green, Blue }',
-    rust: 'pub enum Color { Red, Green, Blue }',
+    typescript: `enum Color {
+  Red,
+  Green,
+  Blue,
+}`,
+    rust: `pub enum Color {
+    Red,
+    Green,
+    Blue,
+}`,
   } },
   dataType: { kinds: STRUCTURE, code: {
-    java: 'public record Point(double x, double y) { }      // compared by value',
+    java: `// compared by value
+public record Point(double x, double y) {}`,
     csharp: 'public readonly record struct Point(double X, double Y);',
     python: `@dataclass(frozen=True)
 class Point:
@@ -642,7 +740,10 @@ class Point:
     y: float`,
     typescript: 'type Point = Readonly<{ x: number; y: number }>;',
     rust: `#[derive(Clone, Copy, PartialEq)]
-pub struct Point { pub x: f64, pub y: f64 }`,
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}`,
   } },
   primitiveType: { kinds: STRUCTURE, code: {
     java: `// UML Integer, Real, Boolean, String → the built-in types
@@ -652,7 +753,7 @@ boolean paid;
 String name;
 
 // an own primitive type (no structure, compared by value)
-public record Percent(double value) { }`,
+public record Percent(double value) {}`,
     csharp: `// UML Integer, Real, Boolean, String → the built-in types
 int quantity;
 double price;
@@ -667,14 +768,15 @@ price: float
 paid: bool
 name: str
 
-Percent = NewType("Percent", float)   # an own primitive type`,
+Percent = NewType("Percent", float)  # an own primitive type`,
     typescript: `// UML Integer, Real, Boolean, String → the built-in types
 let quantity: number;
 let price: number;
 let paid: boolean;
 let name: string;
 
-type Percent = number & { readonly __brand: 'Percent' };   // an own primitive type`,
+// an own primitive type
+type Percent = number & { readonly __brand: 'Percent' };`,
     rust: `// UML Integer, Real, Boolean, String → the built-in types
 let quantity: i64;
 let price: f64;
@@ -687,115 +789,163 @@ pub struct Percent(pub f64);   // an own primitive type (newtype)`,
     java: `/** total = sum of all OrderLine.subtotal() */   // a note becomes a comment
 double total() { … }`,
     csharp: `/// <summary>total = sum of all OrderLine.subtotal()</summary>
-double Total() { … }`,
+double Total()
+{ …
+}`,
     python: `def total(self) -> float:
-    """total = sum of all OrderLine.subtotal()"""   # a note becomes a docstring`,
+    """total = sum of all OrderLine.subtotal()"""  # a note becomes a docstring`,
     typescript: `/** total = sum of all OrderLine.subtotal() */   // a note becomes a comment
 total(): number { … }`,
     rust: `/// total = sum of all OrderLine.subtotal()
-fn total(&self) -> f64 { … }`,
+fn total(&self) -> f64 { …
+}`,
     sql: `-- a note becomes a comment
 COMMENT ON TABLE Exam IS 'An exam belongs to exactly one course';`,
     yaml: `# a note becomes a comment in the configuration`,
   } },
   package: { kinds: ['class', 'package', 'component', 'deployment', 'profile', 'useCase'], code: {
-    java: `package shop.domain;              // the class lies in package domain (inside shop)
+    java: `package shop.domain; // the class lies in package domain (inside shop)
 
-public class Order { }`,
-    csharp: `namespace Shop.Domain;             // package domain inside shop
+public class Order {}`,
+    csharp: `namespace Shop.Domain; // package domain inside shop
 
 public class Order { }`,
     python: `# file shop/domain/order.py – package = folder with __init__.py
 class Order:
     pass`,
     typescript: `// file shop/domain/Order.ts – package = folder / module
-export class Order { }`,
-    rust: `pub mod domain {                    // package domain
+export class Order {}`,
+    rust: `// package domain
+pub mod domain {
     pub struct Order;
 }`,
   } },
   component: { kinds: ['component', 'deployment'], code: {
     java: `// module-info.java: the component and its provided interface
 module shop.orders {
-    exports shop.orders.api;          // provided: only the API package is visible
-    requires shop.payment;            // required component
+    exports shop.orders.api; // provided: only the API package is visible
+    requires shop.payment; // required component
 }`,
     csharp: `// a component = an assembly (project); only public types form its interface
-public interface IOrders { Order Place(Cart cart); }
-internal class OrderService : IOrders { … }   // hidden inside the component`,
+public interface IOrders
+{
+    Order Place(Cart cart);
+}
+
+// hidden inside the component
+internal class OrderService
+    : IOrders { …
+}`,
     python: `# shop/orders/__init__.py: the component's interface
 from .api import IOrders
 from .service import OrderService
 
-__all__ = ["IOrders", "OrderService"]   # everything else stays internal`,
+__all__ = ["IOrders", "OrderService"]  # everything else stays internal`,
     typescript: `// orders/index.ts: the component's interface
 export type { IOrders } from './IOrders';
-export { OrderService } from './OrderService';   // other files stay internal`,
+// other files stay internal
+export { OrderService } from './OrderService';`,
     rust: `// a component = a crate; pub items form its interface
-pub trait Orders { fn place(&self, cart: Cart) -> Order; }
-pub struct OrderService;            // private items stay inside the crate`,
+pub trait Orders {
+    fn place(&self, cart: Cart) -> Order;
+}
+pub struct OrderService; // private items stay inside the crate`,
   } },
   port: { kinds: ['component', 'compositeStructure'], code: {
     java: `class Car {
-    private final Socket powerPort = new Socket();   // port p : Power – the only way in
-    public Socket power() { return powerPort; }
+
+    private final Socket powerPort = new Socket(); // port p : Power – the only way in
+
+    public Socket power() {
+        return powerPort;
+    }
 }`,
     python: `class Car:
     def __init__(self) -> None:
-        self.power = Socket()          # port p : Power`,
+        self.power = Socket()  # port p : Power`,
     typescript: `class Car {
-  readonly power = new Socket();       // port p : Power
+  readonly power = new Socket(); // port p : Power
 }`,
   } },
   collaboration: { kinds: ['compositeStructure'], code: {
     java: `// collaboration Observer: roles subject and observer working together
-interface Observer { void update(); }
-class Subject { private final List<Observer> observers = new ArrayList<>(); }`,
+interface Observer {
+    void update();
+}
+
+class Subject {
+
+    private final List<Observer> observers = new ArrayList<>();
+}`,
     python: `# collaboration Observer: roles subject and observer
 class Observer(Protocol):
     def update(self) -> None: ...`,
     typescript: `// collaboration Observer: roles subject and observer
-interface Observer { update(): void; }`,
+interface Observer {
+  update(): void;
+}`,
   } },
   stereotype: { kinds: ['profile'], code: {
     java: `@Retention(RetentionPolicy.RUNTIME)
-@interface Entity {                  // «stereotype» Entity
-    String table();                  // tag definition table : String
+// «stereotype» Entity
+@interface Entity {
+    String table(); // tag definition table : String
 }`,
     csharp: `[AttributeUsage(AttributeTargets.Class)]
-class EntityAttribute : Attribute    // «stereotype» Entity
+class EntityAttribute : Attribute // «stereotype» Entity
 {
-    public string Table { get; set; } = "";   // tag definition
+    // tag definition
+    public string Table { get; set; } = "";
 }`,
-    python: `def entity(table: str):              # «stereotype» Entity, tag table
+    python: `def entity(table: str):  # «stereotype» Entity, tag table
     def apply(cls):
         cls.__table__ = table
         return cls
+
     return apply`,
-    typescript: `function Entity(table: string): ClassDecorator {   // «stereotype» Entity
-  return target => { (target as any).table = table; };
+    typescript: `// «stereotype» Entity
+function Entity(table: string): ClassDecorator {
+  return target => {
+    (target as any).table = table;
+  };
 }`,
   } },
   actor: { kinds: ['useCase'], code: {
-    java: `enum Role { CUSTOMER, CLERK }           // actors = roles of the users
+    java: `// actors = roles of the users
+enum Role {
+    CUSTOMER,
+    CLERK,
+}
 
 if (!user.hasRole(Role.CLERK)) throw new AccessDeniedException("ship order");`,
-    python: `class Role(Enum):                        # actors = roles of the users
+    python: `class Role(Enum):  # actors = roles of the users
     CUSTOMER = auto()
     CLERK = auto()`,
-    typescript: "type Role = 'customer' | 'clerk';        // actors = roles of the users",
+    typescript: `type Role = 'customer' | 'clerk'; // actors = roles of the users`,
   } },
   subject: { kinds: ['useCase'], code: {
-    java: `public class WebShop {                    // system boundary: the use cases are its methods
-    public void browseCatalog() { … }
-    public Order placeOrder(Cart cart) { … }
+    java: `// system boundary: the use cases are its methods
+public class WebShop {
+
+    public void browseCatalog() {
+        …
+    }
+
+    public Order placeOrder(Cart cart) {
+        …
+    }
 }`,
-    python: `class WebShop:                            # system boundary
+    python: `class WebShop:  # system boundary
     def browse_catalog(self): ...
     def place_order(self, cart): ...`,
-    typescript: `class WebShop {                            // system boundary
-  browseCatalog(): void { … }
-  placeOrder(cart: Cart): Order { … }
+    typescript: `// system boundary
+class WebShop {
+  browseCatalog(): void {
+    …
+  }
+  placeOrder(cart: Cart): Order {
+    …
+  }
 }`,
   } },
   initial: { kinds: ['activity', 'interactionOverview'], code: {
@@ -805,85 +955,97 @@ if (!user.hasRole(Role.CLERK)) throw new AccessDeniedException("ship order");`,
   } },
   flowFinal: { kinds: ['activity'], code: {
     java: `runAsync(() -> {
-    if (!inStock) return;                    // flow final: ends only this parallel branch
+    if (!inStock) return; // flow final: ends only this parallel branch
     pickItems();
 });`,
     python: `async def pick_branch() -> None:
     if not in_stock:
-        return                               # flow final: ends only this branch
+        return  # flow final: ends only this branch
     await pick_items()`,
     typescript: `const pickBranch = async () => {
-  if (!inStock) return;                      // flow final: ends only this branch
+  if (!inStock) return; // flow final: ends only this branch
   await pickItems();
 };`,
   } },
   'initial@stateMachine': { kinds: ['stateMachine'], code: {
-    java: 'private State state = State.IDLE;            // initial → Idle',
-    python: 'self.state = State.IDLE                     # initial → Idle',
+    java: `private State state = State.IDLE; // initial → Idle`,
+    python: `self.state = State.IDLE  # initial → Idle`,
     typescript: "private state: State = 'Idle';              // initial → Idle",
   } },
   final: { kinds: ['activity', 'interactionOverview', 'stateMachine'], code: {
-    java: 'return;                                       // activity final: everything ends',
-    python: 'return                                       # activity final: everything ends',
-    typescript: 'return;                                      // activity final: everything ends',
+    java: `return; // activity final: everything ends`,
+    python: `return  # activity final: everything ends`,
+    typescript: `return; // activity final: everything ends`,
   } },
   objectNode: { kinds: ['activity'], code: {
-    java: 'Invoice invoice = createInvoice(order);       // object node invoice : Invoice',
-    python: 'invoice = create_invoice(order)              # object node invoice : Invoice',
-    typescript: 'const invoice = createInvoice(order);        // object node invoice : Invoice',
+    java: `Invoice invoice = createInvoice(order); // object node invoice : Invoice`,
+    python: `invoice = create_invoice(order)  # object node invoice : Invoice`,
+    typescript: `const invoice = createInvoice(order); // object node invoice : Invoice`,
   } },
   sendSignal: { kinds: ['activity'], code: {
-    java: 'events.publish(new OrderShipped(order.id()));   // send signal OrderShipped',
-    python: 'events.publish(OrderShipped(order.id))         # send signal OrderShipped',
-    typescript: "events.emit('orderShipped', order.id);          // send signal OrderShipped",
+    java: `events.publish(new OrderShipped(order.id())); // send signal OrderShipped`,
+    python: `events.publish(OrderShipped(order.id))  # send signal OrderShipped`,
+    typescript: `events.emit('orderShipped', order.id); // send signal OrderShipped`,
   } },
   acceptEvent: { kinds: ['activity'], code: {
-    java: 'events.subscribe(PaymentReceived.class, e -> ship(e.order()));   // accept event PaymentReceived',
-    python: 'events.subscribe(PaymentReceived, lambda e: ship(e.order))     # accept event',
-    typescript: "events.on('paymentReceived', e => ship(e.order));              // accept event",
+    java: `events.subscribe(PaymentReceived.class, e -> ship(e.order())); // accept event PaymentReceived`,
+    python: `events.subscribe(PaymentReceived, lambda e: ship(e.order))  # accept event`,
+    typescript: `events.on('paymentReceived', e => ship(e.order)); // accept event`,
   } },
   partition: { kinds: ['activity'], code: {
-    java: `warehouse.pickItems(order);         // swimlane Warehouse
-accounting.sendInvoice(order);      // swimlane Accounting`,
-    python: `warehouse.pick_items(order)         # swimlane Warehouse
-accounting.send_invoice(order)      # swimlane Accounting`,
-    typescript: `warehouse.pickItems(order);         // swimlane Warehouse
-accounting.sendInvoice(order);      // swimlane Accounting`,
+    java: `warehouse.pickItems(order); // swimlane Warehouse
+accounting.sendInvoice(order); // swimlane Accounting`,
+    python: `warehouse.pick_items(order)  # swimlane Warehouse
+accounting.send_invoice(order)  # swimlane Accounting`,
+    typescript: `warehouse.pickItems(order); // swimlane Warehouse
+accounting.sendInvoice(order); // swimlane Accounting`,
   } },
   history: { kinds: ['stateMachine'], code: {
-    java: `private State lastSubstate = State.RUNNING;    // history H: remember the last sub-state
-void resume() { state = lastSubstate; }`,
+    java: `private State lastSubstate = State.RUNNING; // history H: remember the last sub-state
+
+void resume() {
+    state = lastSubstate;
+}`,
     python: `def resume(self) -> None:
-    self.state = self.last_substate      # history H`,
+    self.state = self.last_substate  # history H`,
     typescript: `resume(): void { this.state = this.lastSubstate; }   // history H`,
   } },
   terminate: { kinds: ['stateMachine'], code: {
     java: 'throw new IllegalStateException("terminated"); // terminate: the object is destroyed',
-    python: 'raise SystemExit("terminated")                # terminate',
-    typescript: "throw new Error('terminated');                // terminate",
+    python: `raise SystemExit("terminated")  # terminate`,
+    typescript: `throw new Error('terminated'); // terminate`,
   } },
   fragment: { kinds: ['sequence'], code: {
-    java: `if (!cache.contains(user)) { rows = db.query(user); }   // opt [not cached]
-for (Item i : cart.items()) { stock.reserve(i); }        // loop [for each item]`,
-    python: `if user not in cache:              # opt [not cached]
+    java: `// opt [not cached]
+if (!cache.contains(user)) {
+    rows = db.query(user);
+}
+// loop [for each item]
+for (Item i : cart.items()) {
+    stock.reserve(i);
+}`,
+    python: `if user not in cache:  # opt [not cached]
     rows = db.query(user)
-for item in cart.items:            # loop [for each item]
+for item in cart.items:  # loop [for each item]
     stock.reserve(item)`,
-    typescript: `if (!cache.has(user)) rows = db.query(user);   // opt [not cached]
-for (const item of cart.items) stock.reserve(item);   // loop [for each item]`,
+    typescript: `if (!cache.has(user)) rows = db.query(user); // opt [not cached]
+for (const item of cart.items) stock.reserve(item); // loop [for each item]`,
   } },
   interactionUse: { kinds: ['sequence', 'interactionOverview'], code: {
-    java: 'authenticate(user);                           // ref Authenticate: another interaction',
-    python: 'authenticate(user)                           # ref Authenticate',
-    typescript: 'authenticate(user);                          // ref Authenticate',
+    java: `authenticate(user); // ref Authenticate: another interaction`,
+    python: `authenticate(user)  # ref Authenticate`,
+    typescript: `authenticate(user); // ref Authenticate`,
   } },
   timingLifeline: { kinds: ['timing'], code: {
     java: `door.setState(DoorState.OPEN);
-scheduler.schedule(() -> door.setState(DoorState.CLOSED), 120, MILLISECONDS);   // Open 120 ms`,
+scheduler.schedule(() -> door.setState(DoorState.CLOSED), 120, MILLISECONDS); // Open 120 ms`,
     python: `door.state = DoorState.OPEN
 loop.call_later(0.120, lambda: setattr(door, "state", DoorState.CLOSED))`,
     typescript: `door.state = 'Open';
-setTimeout(() => { door.state = 'Closed'; }, 120);   // Open for 120 ms`,
+// Open for 120 ms
+setTimeout(() => {
+  door.state = 'Closed';
+}, 120);`,
   } },
   artifact: { kinds: ['component', 'deployment'], code: {
     yaml: `# an artifact is a file: the build produces it, the deployment copies it
@@ -897,105 +1059,148 @@ volumes:
     image: tomcat:10   # «executionEnvironment» Tomcat`,
   } },
   loopEnd: { kinds: ['flowchart'], code: {
-    java: `while (i <= n) {      // loop start
+    java: `// loop start
+while (i <= n) {
     …
-}                     // loop end`,
-    python: `while i <= n:         # loop start
-    ...                   # loop end = end of the indented block`,
-    typescript: `while (i <= n) {      // loop start
+} // loop end`,
+    python: `while i <= n:  # loop start
+    ...  # loop end = end of the indented block`,
+    typescript: `// loop start
+while (i <= n) {
   …
-}                     // loop end`,
+} // loop end`,
   } },
   structogram: { kinds: ['structogram'], code: {
-    java: `static void guessTheNumber() {   // one structogram = one function / method
+    java: `// one structogram = one function / method
+static void guessTheNumber() {
     …
 }`,
-    python: `def guess_the_number() -> None:   # one structogram = one function
+    python: `def guess_the_number() -> None:  # one structogram = one function
     ...`,
-    typescript: `function guessTheNumber(): void {   // one structogram = one function
+    typescript: `// one structogram = one function
+function guessTheNumber(): void {
   …
 }`,
   } },
   object: { kinds: ['object'], code: {
-    java: 'Customer alice = new Customer("Alice");          // alice : Customer, name = "Alice"',
-    python: 'alice = Customer(name="Alice")                  # alice : Customer',
-    typescript: "const alice = new Customer('Alice');             // alice : Customer",
+    java: `Customer alice = new Customer("Alice"); // alice : Customer, name = "Alice"`,
+    python: `alice = Customer(name="Alice")  # alice : Customer`,
+    typescript: `const alice = new Customer('Alice'); // alice : Customer`,
   } },
   part: { kinds: ['compositeStructure'], code: {
-    java: 'private final Wheel[] w = new Wheel[4];           // part w : Wheel [4]',
-    python: 'self.w = [Wheel() for _ in range(4)]            # part w : Wheel [4]',
+    java: `private final Wheel[] w = new Wheel[4]; // part w : Wheel [4]`,
+    python: `self.w = [Wheel() for _ in range(4)]  # part w : Wheel [4]`,
     typescript: 'private readonly w = Array.from({ length: 4 }, () => new Wheel());   // w : Wheel [4]',
   } },
   useCase: { kinds: ['useCase'], code: {
-    java: 'public Order placeOrder(Customer c, Cart cart) { … }   // use case "Place order"',
-    python: 'def place_order(self, customer, cart) -> Order: ...   # use case "Place order"',
+    java: `// use case "Place order"
+public Order placeOrder(Customer c, Cart cart) {
+    …
+}`,
+    python: `def place_order(self, customer, cart) -> Order: ...  # use case "Place order"`,
     typescript: 'placeOrder(customer: Customer, cart: Cart): Order { … }   // use case "Place order"',
   } },
   action: { kinds: ['activity'], code: {
-    java: 'shipOrder(order);                                 // action "Ship order"',
-    python: 'ship_order(order)                                # action "Ship order"',
-    typescript: 'shipOrder(order);                                // action "Ship order"',
+    java: `shipOrder(order); // action "Ship order"`,
+    python: `ship_order(order)  # action "Ship order"`,
+    typescript: `shipOrder(order); // action "Ship order"`,
   } },
   decision: { kinds: ['activity', 'stateMachine', 'interactionOverview'], code: {
-    java: `if (order.isPaid()) ship(order);                    // [paid]
-else cancel(order);                                  // [else]`,
-    python: `if order.is_paid:          # [paid]
+    java: `if (order.isPaid()) ship(order);
+// [paid]
+else cancel(order); // [else]`,
+    python: `if order.is_paid:  # [paid]
     ship(order)
-else:                      # [else]
+else:  # [else]
     cancel(order)`,
-    typescript: `if (order.paid) ship(order);                       // [paid]
-else cancel(order);                                 // [else]`,
+    typescript: `if (order.paid)
+  ship(order); // [paid]
+else cancel(order); // [else]`,
   } },
   fork: { kinds: ['activity', 'stateMachine', 'interactionOverview'], code: {
-    java: 'CompletableFuture.allOf(runAsync(this::pickItems), runAsync(this::sendInvoice)).join();   // fork … join',
-    python: 'await asyncio.gather(pick_items(), send_invoice())   # fork … join',
-    typescript: 'await Promise.all([pickItems(), sendInvoice()]);   // fork … join',
+    java: `CompletableFuture.allOf(
+    runAsync(this::pickItems),
+    runAsync(this::sendInvoice)
+).join(); // fork … join`,
+    python: `await asyncio.gather(pick_items(), send_invoice())  # fork … join`,
+    typescript: `await Promise.all([pickItems(), sendInvoice()]); // fork … join`,
   } },
   state: { kinds: ['stateMachine'], code: {
-    java: `enum State { IDLE, RUNNING, PAUSED }               // one constant per state
-private State state = State.IDLE;                    // initial → Idle`,
-    python: `class State(Enum):                                # one member per state
+    java: `// one constant per state
+enum State {
+    IDLE,
+    RUNNING,
+    PAUSED,
+}
+
+
+private State state = State.IDLE; // initial → Idle`,
+    python: `class State(Enum):  # one member per state
     IDLE = auto()
     RUNNING = auto()`,
-    typescript: "type State = 'Idle' | 'Running' | 'Paused';     // one value per state",
+    typescript: `type State = 'Idle' | 'Running' | 'Paused'; // one value per state`,
   } },
   lifeline: { kinds: ['sequence', 'communication'], code: {
-    java: 'Server s = new Server();                          // lifeline s : Server',
-    python: 's = Server()                                     # lifeline s : Server',
-    typescript: 'const s = new Server();                          // lifeline s : Server',
+    java: `Server s = new Server(); // lifeline s : Server`,
+    python: `s = Server()  # lifeline s : Server`,
+    typescript: `const s = new Server(); // lifeline s : Server`,
   } },
   terminator: { kinds: ['flowchart'], code: {
-    java: 'static void euclid() { … }                        // Start … End = one function',
-    python: 'def euclid() -> None: ...                        # Start … End = one function',
-    typescript: 'function euclid(): void { … }                    // Start … End = one function',
+    java: `// Start … End = one function
+static void euclid() {
+    …
+}`,
+    python: `def euclid() -> None: ...  # Start … End = one function`,
+    typescript: `// Start … End = one function
+function euclid(): void {
+  …
+}`,
   } },
   process: { kinds: ['flowchart'], code: {
-    java: 'sum = sum + i;                                    // sum := sum + i',
-    python: 'sum = sum + i                                    # sum := sum + i',
-    typescript: 'sum = sum + i;                                   // sum := sum + i',
+    java: `sum = sum + i; // sum := sum + i`,
+    python: `sum = sum + i  # sum := sum + i`,
+    typescript: `sum = sum + i; // sum := sum + i`,
   } },
   branch: { kinds: ['flowchart'], code: {
-    java: 'if (b != 0) { … } else { … }                      // b ≠ 0?  yes / no',
-    python: 'if b != 0: ...                                   # b ≠ 0?  yes / no',
-    typescript: 'if (b !== 0) { … } else { … }                    // b ≠ 0?  yes / no',
+    java: `// b ≠ 0?  yes / no
+if (b != 0) {
+    …
+} else {
+    …
+}`,
+    python: `if b != 0:
+    ...  # b ≠ 0?  yes / no`,
+    typescript: `// b ≠ 0?  yes / no
+if (b !== 0) {
+  …
+} else {
+  …
+}`,
   } },
   io: { kinds: ['flowchart'], code: {
-    java: `int n = in.nextInt();                              // input n
-System.out.println(sum);                             // output sum`,
-    python: `n = int(input("n: "))                            # input n
-print(sum)                                       # output sum`,
-    typescript: `const n = Number(prompt('n'));                    // input n
-console.log(sum);                                  // output sum`,
+    java: `int n = in.nextInt(); // input n
+System.out.println(sum); // output sum`,
+    python: `n = int(input("n: "))  # input n
+print(sum)  # output sum`,
+    typescript: `const n = Number(prompt('n')); // input n
+console.log(sum); // output sum`,
   } },
   subroutine: { kinds: ['flowchart'], code: {
-    java: 'printSum(sum);                                    // subroutine printSum',
-    python: 'print_sum(sum)                                   # subroutine printSum',
-    typescript: 'printSum(sum);                                   // subroutine printSum',
+    java: `printSum(sum); // subroutine printSum`,
+    python: `print_sum(sum)  # subroutine printSum`,
+    typescript: `printSum(sum); // subroutine printSum`,
   } },
   loopStart: { kinds: ['flowchart'], code: {
-    java: 'while (i <= n) { … }                              // loop start … loop end',
-    python: 'while i <= n: ...                                # loop start … loop end',
-    typescript: 'while (i <= n) { … }                             // loop start … loop end',
+    java: `// loop start … loop end
+while (i <= n) {
+    …
+}`,
+    python: `while i <= n:
+    ...  # loop start … loop end`,
+    typescript: `// loop start … loop end
+while (i <= n) {
+  …
+}`,
   } },
   entity: { kinds: ['er'], code: { sql: `CREATE TABLE Student (
   matrNo INTEGER NOT NULL,      -- key attribute (underlined)
@@ -1018,170 +1223,227 @@ CREATE TABLE Student_phone (student_matrNo INTEGER, phone VARCHAR(30), PRIMARY K
 export const RELATIONSHIP_CODE: Record<string, ConceptCode> = {
   association: { kinds: ['class', 'component', 'compositeStructure'], code: {
     java: `class Order {
-    private Customer customer;                         // Order → Customer, multiplicity 1
+
+    private Customer customer; // Order → Customer, multiplicity 1
 }
+
 class Customer {
-    private List<Order> orders = new ArrayList<>();    // Customer → Order, multiplicity *
+
+    private List<Order> orders = new ArrayList<>(); // Customer → Order, multiplicity *
 }`,
     csharp: `class Order
 {
-    private Customer customer;                        // Order → Customer, multiplicity 1
+    private Customer customer; // Order → Customer, multiplicity 1
 }
+
 class Customer
 {
-    private List<Order> orders = new();               // Customer → Order, multiplicity *
+    private List<Order> orders = new(); // Customer → Order, multiplicity *
 }`,
     python: `class Order:
     def __init__(self, customer: Customer) -> None:
-        self.customer = customer                      # Order → Customer, multiplicity 1
+        self.customer = customer  # Order → Customer, multiplicity 1
 
 
 class Customer:
     def __init__(self) -> None:
-        self.orders: list[Order] = []                 # Customer → Order, multiplicity *`,
+        self.orders: list[Order] = []  # Customer → Order, multiplicity *`,
     typescript: `class Order {
-  constructor(private customer: Customer) { }         // Order → Customer, multiplicity 1
+  // Order → Customer, multiplicity 1
+  constructor(private customer: Customer) {}
 }
 class Customer {
-  private orders: Order[] = [];                       // Customer → Order, multiplicity *
+  private orders: Order[] = []; // Customer → Order, multiplicity *
 }`,
     rust: `pub struct Order {
-    customer: Rc<Customer>,                           // Order → Customer, multiplicity 1
+    customer: Rc<Customer>, // Order → Customer, multiplicity 1
 }
 pub struct Customer {
-    orders: Vec<Rc<Order>>,                           // Customer → Order, multiplicity *
+    orders: Vec<Rc<Order>>, // Customer → Order, multiplicity *
 }`,
   } },
   aggregation: { kinds: ['class', 'component', 'compositeStructure'], code: {
     java: `class Team {
+
     private final List<Person> members;
-    Team(List<Person> members) { this.members = members; }   // parts come from outside
+
+    // parts come from outside
+    Team(List<Person> members) {
+        this.members = members;
+    }
 }`,
     csharp: `class Team
 {
     private readonly List<Person> members;
-    public Team(List<Person> members) => this.members = members;   // parts come from outside
+
+    public Team(List<Person> members) => this.members = members; // parts come from outside
 }`,
     python: `class Team:
     def __init__(self, members: list[Person]) -> None:
-        self.members = members                        # parts come from outside`,
+        self.members = members  # parts come from outside`,
     typescript: `class Team {
-  constructor(private readonly members: Person[]) { }  // parts come from outside
+  // parts come from outside
+  constructor(private readonly members: Person[]) {}
 }`,
     rust: `pub struct Team<'a> {
-    members: Vec<&'a Person>,                         // borrowed: the people outlive the team
+    members: Vec<&'a Person>, // borrowed: the people outlive the team
 }`,
   } },
   composition: { kinds: ['class', 'component', 'compositeStructure'], code: {
     java: `class Order {
+
     private final List<OrderLine> lines = new ArrayList<>();
-    void addLine(Product p, int qty) { lines.add(new OrderLine(p, qty)); }   // the whole creates its parts
+
+    // the whole creates its parts
+    void addLine(Product p, int qty) {
+        lines.add(new OrderLine(p, qty));
+    }
 }`,
     csharp: `class Order
 {
     private readonly List<OrderLine> lines = new();
-    public void AddLine(Product p, int qty) => lines.Add(new OrderLine(p, qty));   // the whole creates its parts
+
+    public void AddLine(Product p, int qty) => lines.Add(new OrderLine(p, qty)); // the whole creates its parts
 }`,
     python: `class Order:
     def __init__(self) -> None:
         self._lines: list[OrderLine] = []
 
     def add_line(self, p: Product, qty: int) -> None:
-        self._lines.append(OrderLine(p, qty))         # the whole creates its parts`,
+        self._lines.append(OrderLine(p, qty))  # the whole creates its parts`,
     typescript: `class Order {
   private readonly lines: OrderLine[] = [];
-  addLine(p: Product, qty: number): void { this.lines.push(new OrderLine(p, qty)); }   // creates its parts
+  // creates its parts
+  addLine(p: Product, qty: number): void {
+    this.lines.push(new OrderLine(p, qty));
+  }
 }`,
     rust: `pub struct Order {
-    lines: Vec<OrderLine>,                            // owned: dropped together with the order
+    lines: Vec<OrderLine>, // owned: dropped together with the order
 }`,
   } },
   generalization: { kinds: ['class', 'component', 'profile'], code: {
-    java: 'class Circle extends Shape { }                     // Circle is a Shape',
-    csharp: 'class Circle : Shape { }                           // Circle is a Shape',
-    python: `class Circle(Shape):                             # Circle is a Shape
+    java: `// Circle is a Shape
+class Circle extends Shape {}`,
+    csharp: `// Circle is a Shape
+class Circle : Shape { }`,
+    python: `class Circle(Shape):  # Circle is a Shape
     pass`,
-    typescript: 'class Circle extends Shape { }                    // Circle is a Shape',
+    typescript: `// Circle is a Shape
+class Circle extends Shape {}`,
     rust: `// Rust has no inheritance: embed the base, or use a trait
-pub struct Circle { base: Shape, radius: f64 }`,
+pub struct Circle {
+    base: Shape,
+    radius: f64,
+}`,
   } },
   realization: { kinds: ['class', 'component', 'compositeStructure'], code: {
     java: `class Circle implements Drawable {
-    public void draw(Canvas ctx) { … }
+
+    public void draw(Canvas ctx) {
+        …
+    }
 }`,
     csharp: `class Circle : IDrawable
 {
-    public void Draw(Canvas ctx) { … }
+    public void Draw(
+        Canvas ctx
+    ) { …
+    }
 }`,
     python: `class Circle(Drawable):
     def draw(self, ctx: Canvas) -> None: ...`,
     typescript: `class Circle implements Drawable {
-  draw(ctx: Canvas): void { … }
+  draw(ctx: Canvas): void {
+    …
+  }
 }`,
     rust: `impl Drawable for Circle {
-    fn draw(&self, ctx: &mut Canvas) { … }
+    fn draw(&self, ctx: &mut Canvas) { …
+    }
 }`,
   } },
   dependency: { kinds: ['class', 'component', 'compositeStructure', 'package', 'object'], code: {
     java: `class InvoicePrinter {
-    void print(Order order) { … }                       // Order is only a parameter
+
+    // Order is only a parameter
+    void print(Order order) {
+        …
+    }
 }`,
     csharp: `class InvoicePrinter
 {
-    public void Print(Order order) { … }               // Order is only a parameter
+    // Order is only a parameter
+    public void Print(
+        Order order
+    ) { …
+    }
 }`,
     python: `class InvoicePrinter:
-    def print(self, order: Order) -> None: ...        # Order is only a parameter`,
+    def print(self, order: Order) -> None: ...  # Order is only a parameter`,
     typescript: `class InvoicePrinter {
-  print(order: Order): void { … }                     // Order is only a parameter
+  // Order is only a parameter
+  print(order: Order): void {
+    …
+  }
 }`,
     rust: `impl InvoicePrinter {
-    pub fn print(&self, order: &Order) { … }          // Order is only a parameter
+    // Order is only a parameter
+    pub fn print(&self, order: &Order) { …
+    }
 }`,
   } },
   usage: { kinds: ['class', 'component', 'compositeStructure', 'package'], code: {
     java: `void save(Order o) {
-    Database db = Database.connect();                  // «use» Database
+    Database db = Database.connect(); // «use» Database
     db.insert(o);
 }`,
     csharp: `void Save(Order o)
 {
-    var db = Database.Connect();                      // «use» Database
+    var db = Database.Connect(); // «use» Database
     db.Insert(o);
 }`,
     python: `def save(self, o: Order) -> None:
-    db = Database.connect()                           # «use» Database
+    db = Database.connect()  # «use» Database
     db.insert(o)`,
     typescript: `save(o: Order): void {
   const db = Database.connect();                      // «use» Database
   db.insert(o);
 }`,
     rust: `fn save(o: &Order) {
-    let db = Database::connect();                     // «use» Database
+    let db = Database::connect(); // «use» Database
     db.insert(o);
 }`,
   } },
   containment: { kinds: ['class', 'package', 'component'], code: {
     java: `class Graph {
-    static class Node { }                              // Node is nested in Graph (⊕ at Graph)
+
+    // Node is nested in Graph (⊕ at Graph)
+    static class Node {}
 }`,
     csharp: `class Graph
 {
-    public class Node { }                             // nested in Graph
+    // nested in Graph
+    public class Node { }
 }`,
     python: `class Graph:
-    class Node:                                       # nested in Graph
+    class Node:  # nested in Graph
         pass`,
-    typescript: `class Graph { }
-namespace Graph { export class Node { } }            // nested in Graph`,
+    typescript: `class Graph {}
+// nested in Graph
+namespace Graph {
+  export class Node {}
+}`,
     rust: `mod graph {
-    pub struct Node;                                  // Node lives inside graph
+    pub struct Node; // Node lives inside graph
 }`,
   } },
   'association@useCase': { kinds: ['useCase'], code: {
-    java: `@RolesAllowed("CUSTOMER")                  // actor Customer — use case "Place order"
-public Order placeOrder(Cart cart) { … }`,
-    python: `@requires_role("customer")                 # actor Customer — "Place order"
+    java: `@RolesAllowed("CUSTOMER") // actor Customer — use case "Place order"
+public Order placeOrder(Cart cart) {
+    …
+}`,
+    python: `@requires_role("customer")  # actor Customer — "Place order"
 def place_order(self, cart): ...`,
     typescript: `placeOrder(user: User, cart: Cart): Order {   // actor Customer — "Place order"
   if (!user.roles.includes('customer')) throw new Error('forbidden');
@@ -1206,31 +1468,31 @@ networks:
   } },
   flow: { kinds: ['flowchart'], code: {
     java: `sum = sum + i;
-i = i + 1;                                  // flow line: the next statement`,
+i = i + 1; // flow line: the next statement`,
     python: `sum = sum + i
-i = i + 1                                   # flow line: the next statement`,
+i = i + 1  # flow line: the next statement`,
     typescript: `sum = sum + i;
-i = i + 1;                                  // flow line: the next statement`,
+i = i + 1; // flow line: the next statement`,
   } },
   link: { kinds: ['object'], code: {
-    java: 'alice.addOrder(o1);                               // link alice — o1',
-    python: 'alice.orders.append(o1)                          # link alice — o1',
-    typescript: 'alice.orders.push(o1);                           // link alice — o1',
+    java: `alice.addOrder(o1); // link alice — o1`,
+    python: `alice.orders.append(o1)  # link alice — o1`,
+    typescript: `alice.orders.push(o1); // link alice — o1`,
   } },
   connector: { kinds: ['compositeStructure', 'component'], code: {
-    java: 'e.connect(w);                                     // connector e — w ("axle")',
-    python: 'self.e.connect(self.w)                           # connector e — w',
-    typescript: 'this.e.connect(this.w);                          // connector e — w',
+    java: `e.connect(w); // connector e — w ("axle")`,
+    python: `self.e.connect(self.w)  # connector e — w`,
+    typescript: `this.e.connect(this.w); // connector e — w`,
   } },
   include: { kinds: ['useCase'], code: {
     java: `Order placeOrder(Cart cart) {
     Order o = create(cart);
-    pay(o);                                            // «include» Pay: always
+    pay(o); // «include» Pay: always
     return o;
 }`,
     python: `def place_order(self, cart):
     order = self._create(cart)
-    self.pay(order)                                   # «include» Pay: always
+    self.pay(order)  # «include» Pay: always
     return order`,
     typescript: `placeOrder(cart: Cart): Order {
   const o = this.create(cart);
@@ -1239,53 +1501,60 @@ i = i + 1;                                  // flow line: the next statement`,
 }`,
   } },
   extend: { kinds: ['useCase'], code: {
-    java: 'if (voucherEntered) applyVoucher(cart);           // «extend» Apply voucher: optional',
-    python: 'if voucher_entered: apply_voucher(cart)          # «extend» Apply voucher: optional',
-    typescript: 'if (voucherEntered) applyVoucher(cart);          // «extend» Apply voucher: optional',
+    java: `if (voucherEntered) applyVoucher(cart); // «extend» Apply voucher: optional`,
+    python: `if voucher_entered:
+    apply_voucher(cart)  # «extend» Apply voucher: optional`,
+    typescript: `if (voucherEntered) applyVoucher(cart); // «extend» Apply voucher: optional`,
   } },
   controlFlow: { kinds: ['activity', 'interactionOverview'], code: {
     java: `receiveOrder(order);
-shipOrder(order);                                    // control flow: the next step`,
+shipOrder(order); // control flow: the next step`,
     python: `receive_order(order)
-ship_order(order)                                    # control flow: the next step`,
+ship_order(order)  # control flow: the next step`,
     typescript: `receiveOrder(order);
-shipOrder(order);                                    // control flow: the next step`,
+shipOrder(order); // control flow: the next step`,
   } },
   objectFlow: { kinds: ['activity'], code: {
     java: `Invoice invoice = createInvoice(order);
-send(invoice);                                       // the object flows to the next action`,
+send(invoice); // the object flows to the next action`,
     python: `invoice = create_invoice(order)
-send(invoice)                                        # the object flows on`,
+send(invoice)  # the object flows on`,
     typescript: `const invoice = createInvoice(order);
-send(invoice);                                       // the object flows on`,
+send(invoice); // the object flows on`,
   } },
   transition: { kinds: ['stateMachine'], code: {
-    java: `if (state == State.IDLE && ready()) {             // start [ready] / init()
+    java: `// start [ready] / init()
+if (state == State.IDLE && ready()) {
     init();
     state = State.RUNNING;
 }`,
-    python: `if self.state is State.IDLE and self.ready():     # start [ready] / init()
+    python: `if self.state is State.IDLE and self.ready():  # start [ready] / init()
     self.init()
     self.state = State.RUNNING`,
-    typescript: `if (this.state === 'Idle' && this.ready()) {     // start [ready] / init()
+    typescript: `// start [ready] / init()
+if (this.state === 'Idle' && this.ready()) {
   this.init();
   this.state = 'Running';
 }`,
   } },
   message: { kinds: ['sequence', 'communication'], code: {
-    java: 'Token token = server.login(user);                 // synchronous message + reply',
-    python: 'token = server.login(user)                       # synchronous message + reply',
-    typescript: 'const token = server.login(user);                // synchronous message + reply',
+    java: `Token token = server.login(user); // synchronous message + reply`,
+    python: `token = server.login(user)  # synchronous message + reply`,
+    typescript: `const token = server.login(user); // synchronous message + reply`,
   } },
   extension: { kinds: ['profile'], code: {
-    java: `@Target(ElementType.TYPE)                          // «Entity» extends the metaclass Class
-@interface Entity { String table(); }`,
-    python: `def entity(table: str):                          # «Entity» extends Class
+    java: `@Target(ElementType.TYPE) // «Entity» extends the metaclass Class
+@interface Entity {
+    String table();
+}`,
+    python: `def entity(table: str):  # «Entity» extends Class
     def apply(cls):
         cls.__table__ = table
         return cls
+
     return apply`,
-    typescript: `function Entity(table: string): ClassDecorator {  // «Entity» extends Class
+    typescript: `// «Entity» extends Class
+function Entity(table: string): ClassDecorator {
   return target => Reflect.defineMetadata('table', table, target);
 }`,
   } },

@@ -50,6 +50,7 @@ function maySpecialize(specific: UMLClassifierKind, general: UMLClassifierKind):
 export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diagram: DiagramKind = 'class', level: ClassLevel = 'ood'): Issue[] {
   const issues: Issue[] = [];
   if (diagram === 'class') issues.push(...levelRules(nodes, edges, level));
+  if (diagram === 'class' && level === 'ood') issues.push(...designRules(nodes, edges));
   issues.push(...duplicateRules(nodes, edges));
   const byId = new Map(nodes.map(n => [n.id, n]));
   const classifier = (id: string): UMLClass | undefined => {
@@ -199,6 +200,45 @@ export function validateDiagram(nodes: UMLFlowNode[], edges: UMLFlowEdge[], diag
 }
 
 /** The same relationship drawn twice without anything that tells the copies apart (usually by accident). */
+/** Design smells of an OOD class diagram (see the documentation page "Code smells and anti-patterns"). */
+export const DESIGN_LIMITS = { operations: 20, attributes: 15, depth: 4 } as const;
+
+function designRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Issue[] {
+  const issues: Issue[] = [];
+  const classes = new Map(nodes.filter(n => n.type === 'class').map(n => [n.id, n.data as UMLClass]));
+  const name = (id: string) => classes.get(id)?.name || '(unnamed)';
+  // Very large classes: probably several responsibilities.
+  for (const [id, c] of classes) {
+    const ops = c.methods.length, attrs = c.attributes.length;
+    if (ops > DESIGN_LIMITS.operations || attrs > DESIGN_LIMITS.attributes) {
+      issues.push({ severity: 'warning', nodeId: id, message: `${c.name || '(unnamed)'} has ${ops} operations and ${attrs} attributes – possibly a god class. Consider splitting its responsibilities (single responsibility principle).` });
+    }
+  }
+  // Deep inheritance.
+  const supers = new Map<string, string[]>();
+  for (const e of edges) if (e.data?.kind === 'generalization' && classes.has(e.source) && classes.has(e.target)) supers.set(e.source, [...(supers.get(e.source) ?? []), e.target]);
+  const depth = (id: string, seen = new Set<string>()): number => {
+    if (seen.has(id)) return 0;                       // cycles are reported elsewhere
+    seen.add(id);
+    return Math.max(0, ...(supers.get(id) ?? []).map(p => 1 + depth(p, new Set(seen))));
+  };
+  for (const id of classes.keys()) {
+    const d = depth(id);
+    if (d > DESIGN_LIMITS.depth) issues.push({ severity: 'warning', nodeId: id, message: `${name(id)} is ${d} levels deep in the inheritance hierarchy – deep hierarchies are fragile; consider composition over inheritance.` });
+  }
+  // Classes that depend on each other.
+  const deps = new Set(edges.filter(e => e.data && (e.data.kind === 'dependency' || e.data.kind === 'usage') && classes.has(e.source) && classes.has(e.target) && e.source !== e.target).map(e => `${e.source}|${e.target}`));
+  const reported = new Set<string>();
+  for (const e of edges) {
+    if (!e.data || (e.data.kind !== 'dependency' && e.data.kind !== 'usage') || !deps.has(`${e.target}|${e.source}`)) continue;
+    const key = [e.source, e.target].sort().join('|');
+    if (reported.has(key)) continue;
+    reported.add(key);
+    issues.push({ severity: 'warning', edgeId: e.id, message: `${name(e.source)} and ${name(e.target)} depend on each other – a cycle couples them tightly. Let one of them depend on an interface (dependency inversion).` });
+  }
+  return issues;
+}
+
 function duplicateRules(nodes: UMLFlowNode[], edges: UMLFlowEdge[]): Issue[] {
   const name = (id: string) => {
     const n = nodes.find(x => x.id === id);

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { canInstall, install, onInstallChange } from '../api/Pwa';
 import { relationshipMeta, type ClassLevel, type UMLRelationshipKind } from '../api/Uml';
 import { paletteKey, paletteLabel, type PaletteItem } from '../api/Diagrams';
 import PaletteIcon from './PaletteIcon';
@@ -44,6 +45,12 @@ type ToolbarProps = {
   mcp: McpState;
   /** Co-work panel (WebRTC). */
   collab?: ReactNode;
+  /** Opens the version history. */
+  onHistory: () => void;
+  /** Opens the search over all diagrams. */
+  onSearch: () => void;
+  /** Class diagrams: opens the design pattern library. */
+  onPattern?: () => void;
   /** Opens the documentation. */
   onHelp: () => void;
 };
@@ -175,6 +182,7 @@ function Palette({ items, onAdd, tail }: { items: PaletteItem[]; onAdd: (item: P
 }
 
 export default function Toolbar(p: ToolbarProps) {
+  const installable = useSyncExternalStore(onInstallChange, canInstall);
   const [showIssues, setShowIssues] = useState(false);
   const errors = p.issues.filter(i => i.severity === 'error').length;
   const warnings = p.issues.length - errors;
@@ -197,7 +205,10 @@ export default function Toolbar(p: ToolbarProps) {
           <>
             <MenuItem onClick={() => { close(); p.onNew(); }}>New diagram</MenuItem>
             <MenuItem onClick={() => { close(); p.onDemo(); }}>New diagram from example</MenuItem>
+            {p.onPattern && <MenuItem onClick={() => { close(); p.onPattern!(); }}>Insert design pattern…</MenuItem>}
             <MenuItem onClick={() => { close(); p.onNewProject(); }}>New project…</MenuItem>
+            <MenuItem onClick={() => { close(); p.onSearch(); }} hint="Ctrl+F">Find and rename…</MenuItem>
+            <MenuItem onClick={() => { close(); p.onHistory(); }}>Version history…</MenuItem>
             <div className="menu-sep" />
             <MenuItem onClick={() => { close(); p.onImport(); }}>Open… (JSON, StarUML .mdj)</MenuItem>
             <MenuItem onClick={() => { close(); p.onExportJson(); }} hint="Ctrl+S">Save project as JSON</MenuItem>
@@ -208,6 +219,12 @@ export default function Toolbar(p: ToolbarProps) {
             <MenuItem onClick={() => { close(); p.onExportPdf(); }} hint="A4">PDF (this diagram)</MenuItem>
             <MenuItem onClick={() => { close(); p.onExportPdfAll(); }} hint="A4">PDF (all diagrams)</MenuItem>
             <MenuItem onClick={() => { close(); p.onExportStarUml(); }} hint=".mdj">StarUML project (all diagrams)</MenuItem>
+            {installable && (
+              <>
+                <div className="menu-sep" />
+                <MenuItem onClick={() => { close(); void install(); }} hint="offline">Install as app…</MenuItem>
+              </>
+            )}
           </>
         )}
       </Menu>

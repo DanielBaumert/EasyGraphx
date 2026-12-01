@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { COLLAB_COLORS } from '../../api/Collab';
+import { COLLAB_COLORS, loadTurn, saveTurn } from '../../api/Collab';
 import { CheckIcon, CloseIcon, CopyIcon, UsersIcon } from '../basic/Icons';
 import type { Collab } from './useCollab';
 
@@ -21,6 +21,40 @@ function CodeBox({ code, label }: { code: string; label: string }) {
           navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => undefined);
         }}>{copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}{copied ? 'Copied' : 'Copy'}</button>
       </div>
+    </div>
+  );
+}
+
+/** Optional TURN server, for networks that allow no direct connection. */
+function NetworkSettings({ disabled }: { disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [turn, setTurn] = useState(() => loadTurn() ?? { url: '', username: '', credential: '' });
+  const [msg, setMsg] = useState<string>();
+  const active = !!loadTurn();
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" className="doc-link self-start text-[12px]" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        Network settings{active ? ' · TURN server set' : ''}
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 rounded-md border border-[var(--ui-border)] p-2.5">
+          <p className="hint-text">If the connection fails (strict company or mobile networks), a TURN server relays the encrypted data. Enter the same server on both sides – e.g. your own coturn server or one from a provider.</p>
+          <input className="input !h-8" placeholder="turn:turn.example.org:3478" value={turn.url} disabled={disabled} aria-label="TURN server URL"
+            onChange={e => setTurn({ ...turn, url: e.currentTarget.value })} />
+          <div className="flex flex-row gap-2">
+            <input className="input !h-8 min-w-0 grow" placeholder="Username" value={turn.username} disabled={disabled} aria-label="TURN username" autoComplete="off"
+              onChange={e => setTurn({ ...turn, username: e.currentTarget.value })} />
+            <input className="input !h-8 min-w-0 grow" type="password" placeholder="Password" value={turn.credential} disabled={disabled} aria-label="TURN password" autoComplete="off"
+              onChange={e => setTurn({ ...turn, credential: e.currentTarget.value })} />
+          </div>
+          <div className="flex flex-row items-center gap-2">
+            <button type="button" className="btn btn-secondary !h-7 text-[12px]" disabled={disabled}
+              onClick={() => { const err = saveTurn(turn); setMsg(err ?? (turn.url.trim() ? 'Saved – used for the next connection.' : 'Removed – only STUN is used.')); }}>Save</button>
+            {msg && <span className="text-[12px] text-[var(--ui-text-2)]">{msg}</span>}
+          </div>
+          {disabled && <span className="hint-text">Change it before you start or join a session.</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -99,10 +133,23 @@ export default function CollabPanel({ collab, diagramName, onGoTo }: Props) {
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
                         <span className="text-[var(--ui-text)]">{p.name}{p.id === st.self.id ? ' (you)' : ''}</span>
                         {name && <button type="button" className="doc-link ml-auto truncate text-[12px]" title="Open this diagram" onClick={() => onGoTo(page!)}>on {name}</button>}
+                        {p.id !== st.self.id && st.live && (
+                          <button type="button" className={`btn !h-6 shrink-0 !px-2 text-[11.5px] ${collab.following === p.id ? 'btn-primary' : 'btn-secondary'} ${name ? '' : 'ml-auto'}`}
+                            title={collab.following === p.id ? 'Stop following' : `See what ${p.name} sees`} onClick={() => collab.follow(collab.following === p.id ? undefined : p.id)}>
+                            {collab.following === p.id ? 'Following' : 'Follow'}
+                          </button>
+                        )}
                       </div>
                     );
                   })}
                 </div>
+              )}
+
+              {st.live && (
+                <button type="button" className={`btn ${collab.presenting ? 'btn-primary' : 'btn-secondary'} justify-center`} onClick={() => collab.present(!collab.presenting)}
+                  title="Everybody else follows your view: your diagram, scroll position and zoom">
+                  {collab.presenting ? 'Stop presenting' : 'Present – the others follow my view'}
+                </button>
               )}
 
               {/* not in a session */}
@@ -160,6 +207,8 @@ export default function CollabPanel({ collab, diagramName, onGoTo }: Props) {
               {st.role === 'guest' && (
                 <button type="button" className="btn btn-ghost self-start" onClick={leave}>{st.live ? 'Leave session' : 'Cancel'}</button>
               )}
+
+              <NetworkSettings disabled={!!st.role} />
 
               <p className="hint-text border-t border-[var(--ui-border)] pt-2">
                 The diagrams go directly from browser to browser, encrypted. Google&apos;s STUN servers only help the browsers find each other (they see your IP address).

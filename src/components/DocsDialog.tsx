@@ -8,6 +8,11 @@ import { AlertTriangle, CheckIcon, ChevronDown, ChevronRight, CloseIcon, CodeIco
 import { CODE_EXAMPLES, ELEMENT_CODE, RELATIONSHIP_CODE, SNIPPET_LABELS, type SnippetLang } from '../api/DocExamples';
 import { LANGS, diagramCode, type Lang } from '../api/CodeGen';
 import { exampleDiagram } from '../api/Examples';
+import { PATTERNS } from '../api/Patterns';
+import { PATTERN_DOCS } from '../api/PatternDocs';
+import PatternPreview from './PatternPreview';
+import CodeView from './CodeView';
+import { tidyCode } from '../api/Highlight';
 
 type Props = {
   /** Page to show first (e.g. the open diagram type); otherwise the last page read. */
@@ -15,6 +20,9 @@ type Props = {
   onClose: () => void;
   onOpenExample: (kind: DiagramKind) => void;
   onNewDiagram: (kind: DiagramKind) => void;
+  /** Design pattern pages: inserting into the open diagram (`canInsert` false: not a class diagram at OOD level). */
+  onInsertPattern?: (id: string) => void;
+  canInsertPattern?: boolean;
 };
 
 const LAST_KEY = 'easygraphx.docsPage';
@@ -32,8 +40,8 @@ function CodeTabs({ code, lang, setLang, compact }: {
   const shown = langs.includes(lang) ? lang : langs[0];
   const [copied, setCopied] = useState(false);
   if (!shown) return null;
-  // Short examples: comments follow the code closely instead of being aligned far to the right.
-  const text = compact ? code[shown]!.replace(/ {3,}(?=(\/\/|# |-- ))/g, '  ') : code[shown]!;
+  // Tidied (aligned comments, no trailing spaces) – also what is copied.
+  const text = tidyCode(code[shown]!, shown);
   return (
     <figure className="m-0 flex flex-col overflow-hidden rounded-lg border border-[var(--ui-border)]">
       <div className={`flex flex-row items-center gap-2 border-b border-[var(--ui-border)] bg-[var(--ui-surface-2)] pl-3 pr-1 ${compact ? 'py-0.5' : 'py-1'}`}>
@@ -51,7 +59,8 @@ function CodeTabs({ code, lang, setLang, compact }: {
           navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }, () => undefined);
         }}>{copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}</button>
       </div>
-      <pre className={`m-0 overflow-auto bg-[var(--ui-canvas)] font-mono leading-[1.55] text-[var(--ui-text)] select-text ${compact ? 'px-3 py-2 text-[12px]' : 'max-h-[26rem] px-4 py-3 text-[12.5px]'}`}>{text}</pre>
+      <CodeView code={text} lang={shown} raw lineNumbers={!compact && text.split('\n').length > 6}
+        className={`bg-[var(--ui-canvas)] leading-[1.6] text-[var(--ui-text)] ${compact ? 'px-3 py-2 text-[12px]' : 'max-h-[28rem] px-4 py-3 text-[12.5px]'}`} />
     </figure>
   );
 }
@@ -210,7 +219,8 @@ function Inline({ text, go }: { text: string; go: (id: string) => void }) {
   );
 }
 
-function Block({ b, go }: { b: DocBlock; go: (id: string) => void }) {
+function Block({ b, go, c }: { b: DocBlock; go: (id: string) => void; c: CodeProps }) {
+  if ('snippet' in b) return <Foldable c={c} code={b.snippet.code} head={<span className="font-medium text-[var(--ui-text)]"><Inline text={b.snippet.caption} go={go} /></span>} />;
   if ('p' in b) return <p className="leading-relaxed"><Inline text={b.p} go={go} /></p>;
   if ('list' in b) return <ul className="flex list-disc flex-col gap-1 pl-5 leading-relaxed">{b.list.map((t, i) => <li key={i}><Inline text={t} go={go} /></li>)}</ul>;
   if ('steps' in b) {
@@ -241,7 +251,7 @@ function Block({ b, go }: { b: DocBlock; go: (id: string) => void }) {
       </div>
     );
   }
-  if ('code' in b) return <pre className="m-0 overflow-x-auto rounded-lg bg-[var(--ui-surface-2)] px-4 py-3 font-mono text-[12.5px] leading-relaxed text-[var(--ui-text)] select-text">{b.code}</pre>;
+  if ('code' in b) return <CodeView code={b.code} lineNumbers={false} className="rounded-lg bg-[var(--ui-surface-2)] px-4 py-3 text-[12.5px] leading-relaxed text-[var(--ui-text)]" />;
   if ('tip' in b) {
     return (
       <div className="rounded-lg border border-[color-mix(in_srgb,var(--ui-accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--ui-accent)_9%,transparent)] px-3.5 py-2.5 leading-relaxed">
@@ -260,7 +270,7 @@ function Block({ b, go }: { b: DocBlock; go: (id: string) => void }) {
 /** Plain text of a page for the search. */
 function pageText(p: DocPage): string {
   const block = (b: DocBlock) => ('p' in b ? b.p : 'list' in b ? b.list.join(' ') : 'steps' in b ? b.steps.join(' ')
-    : 'table' in b ? [...b.table.head, ...b.table.rows.flat()].join(' ') : 'code' in b ? b.code : 'tip' in b ? b.tip : b.warn);
+    : 'table' in b ? [...b.table.head, ...b.table.rows.flat()].join(' ') : 'code' in b ? b.code : 'tip' in b ? b.tip : 'snippet' in b ? b.snippet.caption : b.warn);
   const ex = p.kind ? CODE_EXAMPLES[p.kind] : undefined;
   const extra = [p.kind ? diagramMeta(p.kind).palette.map(paletteLabel).join(' ') : '', ex ? `code ${ex.intro} ${ex.snippets.map(x => x.caption).join(' ')}` : ''].join(' ');
   return [p.title, p.summary, p.keywords ?? '', extra, ...p.sections.flatMap((s: DocSection) => [s.title, ...s.blocks.map(block)])].join(' ').toLowerCase();
@@ -303,12 +313,37 @@ export default function DocsDialog(p: Props) {
   const index = DOCS.indexOf(page);
   const prev = DOCS[index - 1], next = DOCS[index + 1];
 
+  const codeProps: CodeProps = { lang, setLang: chooseLang, go: setId };
   const sections: { title: string; node: ReactNode }[] = page.sections.map(s => ({
     title: s.title,
-    node: <div className="flex flex-col gap-3">{s.blocks.map((b, i) => <Block key={i} b={b} go={setId} />)}</div>,
+    node: <div className="flex flex-col gap-3">{s.blocks.map((b, i) => <Block key={i} b={b} go={setId} c={codeProps} />)}</div>,
   }));
-  const codeProps: CodeProps = { lang, setLang: chooseLang, go: setId };
   if (page.kind) sections.splice(Math.min(1, sections.length), 0, ...generatedSections(page.kind, codeProps));
+  // Design patterns: the structure (with an insert button) after the solution, and the code.
+  const pattern = page.pattern ? PATTERNS.find(x => x.id === page.pattern) : undefined;
+  if (pattern) {
+    const at = sections.findIndex(x => x.title === 'Solution');
+    sections.splice(at < 0 ? sections.length : at + 1, 0, {
+      title: 'Structure',
+      node: (
+        <div className="flex flex-col gap-2">
+          <div className="flex justify-center rounded-lg border border-[var(--ui-border)] bg-[var(--ui-canvas)] p-3"><PatternPreview p={pattern} /></div>
+          <div className="flex flex-row items-center gap-3">
+            <button type="button" className="btn btn-primary" disabled={!p.canInsertPattern} onClick={() => p.onInsertPattern?.(pattern.id)}>Insert {pattern.name} into the diagram</button>
+            <span className="hint-text">{p.canInsertPattern ? 'Inserted into the open class diagram – then rename the classes to your domain.' : 'Open a class diagram at the design level (OOD) to insert it.'}</span>
+          </div>
+        </div>
+      ),
+    });
+    const code = PATTERN_DOCS[pattern.id]?.code;
+    if (code) {
+      const rel = sections.findIndex(x => x.title === 'Related');
+      sections.splice(rel < 0 ? sections.length : rel, 0, {
+        title: 'In code',
+        node: <Foldable c={codeProps} code={code} head={<span className="font-medium text-[var(--ui-text)]">A typical implementation of {pattern.name}</span>} />,
+      });
+    }
+  }
   const examples = page.kind ? CODE_EXAMPLES[page.kind] : undefined;
   if (page.kind && examples) {
     const kind = page.kind;

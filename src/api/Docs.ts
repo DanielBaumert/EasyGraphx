@@ -6,6 +6,10 @@
  * Inline markup in all texts: `code`, **bold**, [[page-id]] or [[page-id|link text]].
  */
 import type { DiagramKind } from './Diagrams';
+import type { SnippetLang } from './DocExamples';
+import { PRINCIPLE_DOCS } from './PrinciplesDocs';
+import { PATTERNS } from './Patterns';
+import { PATTERN_DOCS } from './PatternDocs';
 
 export type DocBlock =
   | { p: string }
@@ -14,11 +18,13 @@ export type DocBlock =
   | { table: { head: string[]; rows: string[][] } }
   | { code: string }
   | { tip: string }
-  | { warn: string };
+  | { warn: string }
+  /** A foldable code example in several languages. */
+  | { snippet: { caption: string; code: Partial<Record<SnippetLang, string>> } };
 
 export type DocSection = { title: string; blocks: DocBlock[] };
 
-export type DocGroup = 'Basics' | 'Structure' | 'Behavior' | 'Interaction' | 'Programming & data' | 'Features';
+export type DocGroup = 'Basics' | 'Structure' | 'Behavior' | 'Interaction' | 'Programming & data' | 'Design principles' | 'Design patterns' | 'Features';
 
 export type DocPage = {
   id: string;
@@ -31,9 +37,11 @@ export type DocPage = {
   sections: DocSection[];
   /** Extra words for the search. */
   keywords?: string;
+  /** Design pattern pages: the pattern id (structure preview, insert button, code). */
+  pattern?: string;
 };
 
-export const DOC_GROUPS: DocGroup[] = ['Basics', 'Structure', 'Behavior', 'Interaction', 'Programming & data', 'Features'];
+export const DOC_GROUPS: DocGroup[] = ['Basics', 'Structure', 'Behavior', 'Interaction', 'Programming & data', 'Design principles', 'Design patterns', 'Features'];
 
 const DECORATION_AT_TARGET = 'Connections are drawn **from** the source **to** the target; the decoration (triangle, diamond, arrow head) is always drawn at the **target**.';
 
@@ -79,6 +87,7 @@ export const DOCS: DocPage[] = [
       { title: 'Shortcuts', blocks: [
         { table: { head: ['Keys', 'Action'], rows: [
           ['F1', 'Open this documentation (at the page of the open diagram type)'],
+          ['Ctrl+F', '[[search|Find]] in all diagrams, rename classes everywhere'],
           ['Ctrl+Z', 'Undo'],
           ['Ctrl+Shift+Z / Ctrl+Y', 'Redo'],
           ['Ctrl+D', 'Duplicate the selection'],
@@ -641,6 +650,7 @@ export const DOCS: DocPage[] = [
           'Structograms: conditions missing in if / loop blocks, case selections with only one case.',
           'ER models: entities without a key, weak entities without an identifying relationship, relationships with fewer than two entities, lines without a cardinality, attributes that belong to nothing.',
           'All diagrams: identical duplicate relationships.',
+          'Design (OOD class diagrams): very large classes, inheritance deeper than four levels, classes that depend on each other – see [[smells|code smells]].',
         ] },
       ] },
     ],
@@ -663,6 +673,67 @@ export const DOCS: DocPage[] = [
     ],
   },
   {
+    id: 'patterns', title: 'Overview', group: 'Design patterns',
+    summary: 'What design patterns are, and all patterns of the library: the GoF patterns, MVC and Entity Component System.',
+    keywords: 'design pattern entwurfsmuster gof observer strategy singleton factory adapter decorator composite mvc ecs entity component system game',
+    sections: [
+      { title: 'Inserting a pattern', blocks: [
+        { steps: [
+          'Open a class diagram at the design level (OOD).',
+          'Choose *File → Insert design pattern…* or right-click the canvas → *Insert design pattern…*.',
+          'Pick a pattern: the preview shows its structure, with its intent and when to use it.',
+          'Click **Insert**: the classes and relationships appear (at the right-click position or in the middle of the view), selected so you can move them together.',
+          'Rename the participants to your domain, e.g. *Strategy* → *PaymentMethod*, *ConcreteStrategyA* → *CreditCard* – [[search|Find and rename]] renames a class everywhere.',
+        ] },
+      ] },
+      { title: 'What design patterns are', blocks: [
+        { p: 'A design pattern is a proven solution to a problem that comes up again and again when designing object-oriented software. It is not finished code but a **structure of classes and their roles** that you adapt to your program. Most of them were collected by the "Gang of Four" (Gamma, Helm, Johnson, Vlissides, 1994).' },
+        { list: [
+          '**Creational** patterns decide how objects are created.',
+          '**Structural** patterns put classes and objects together into larger structures.',
+          '**Behavioral** patterns distribute responsibilities and the flow of control between objects.',
+          '**Architectural** patterns structure a whole application (Model-View-Controller, Entity Component System).',
+        ] },
+      ] },
+      { title: 'The patterns', blocks: [
+        { table: { head: ['Group', 'Pattern', 'Intent'], rows: PATTERNS.map(p => [p.category, `[[pattern-${p.id}|${p.name}]]`, p.intent]) } },
+        { tip: 'An AI assistant can insert them, too: the MCP tool `insert_pattern`.' },
+      ] },
+    ],
+  },
+  {
+    id: 'search', title: 'Find and rename', group: 'Features',
+    summary: 'Search all diagrams at once, and rename a class everywhere it is used.',
+    keywords: 'search find suchen rename umbenennen refactoring ctrl+f',
+    sections: [
+      { title: 'Searching', blocks: [
+        { p: 'Press **Ctrl+F** (or *File → Find and rename…*) and type. The search covers every diagram: classes, attributes, operations, literals, elements and their types, notes, structogram texts and the names, guards, triggers and roles of relationships.' },
+        { p: 'Use ↑ ↓ and **Enter** (or click) to open the diagram and select the element.' },
+      ] },
+      { title: 'Renaming a class everywhere', blocks: [
+        { p: 'Classes in the results have **Rename everywhere**. It renames the class in all class diagrams and every place where it is used as a type: attribute and parameter types, return types (also inside `List<Order>`), lifelines (`s : Server`), objects, parts and ports.' },
+        { tip: 'The change can be undone with Ctrl+Z in the diagram that is open; for the others, use the [[history|version history]].' },
+      ] },
+    ],
+  },
+  {
+    id: 'history', title: 'Version history', group: 'Features',
+    summary: 'Save states of the project, compare them with the current one and go back.',
+    keywords: 'version history verlauf snapshot compare vergleichen restore wiederherstellen',
+    sections: [
+      { title: 'Saving versions', blocks: [
+        { p: 'Open *File → Version history…*, give the state a name (e.g. *before refactoring*) and click **Save version**. EasyGraphx also saves **automatic** versions every 10 minutes while you work, and before the whole project is replaced (opening a file, a new project, restoring a version, joining a co-work session).' },
+        { warn: 'Versions are kept in this browser only. Save the project as a file (Ctrl+S) to keep it elsewhere.' },
+      ] },
+      { title: 'Comparing', blocks: [
+        { p: '**Compare** shows what changed since that version: in the open diagram new elements get a green outline, changed or moved ones a dashed orange one; new and changed relationships are colored the same way. A bar at the top lists removed elements and the other diagrams with changes – click one to open it.' },
+      ] },
+      { title: 'Going back', blocks: [
+        { p: '**Restore** replaces the project with the version. The current state is saved as an automatic version first, so restoring can itself be undone.' },
+      ] },
+    ],
+  },
+  {
     id: 'cowork', title: 'Co-working', group: 'Features',
     summary: 'Edit a project together with others, live – directly from browser to browser.',
     keywords: 'collaboration together share webrtc stun live cursor team zusammenarbeiten',
@@ -680,6 +751,15 @@ export const DOCS: DocPage[] = [
         ] },
         { warn: 'Joining replaces the project open in the guest\'s browser with the host\'s. Save it first (Ctrl+S) if you need it.' },
         { tip: 'The participant list shows which diagram everybody has open – click it to go there.' },
+      ] },
+      { title: 'Following and presenting', blocks: [
+        { list: [
+          '**Follow** next to a participant shows what they see: their diagram, scroll position and zoom. Panning or zooming yourself stops following.',
+          '**Present** makes everybody else follow you – for teaching or a review. A bar shows who is presenting; everybody can leave with *Stop*.',
+        ] },
+      ] },
+      { title: 'When the connection fails', blocks: [
+        { p: 'Direct connections need the help of a STUN server (Google\'s are used). Some networks block them; then a **TURN server** relays the encrypted data. Enter its address and login under **Network settings** in the co-work panel, on both sides, before starting the session.' },
       ] },
       { title: 'Good to know', blocks: [
         { list: [
@@ -711,6 +791,31 @@ export const DOCS: DocPage[] = [
     ],
   },
 ];
+
+DOCS.push(...PRINCIPLE_DOCS);
+
+/** One page per design pattern, from the pattern's structure and its explanation. */
+const relatedLink = (id: string) => (PATTERNS.some(p => p.id === id) ? `[[pattern-${id}|${PATTERNS.find(p => p.id === id)!.name}]]` : `[[${id}]]`);
+for (const pat of PATTERNS) {
+  const d = PATTERN_DOCS[pat.id];
+  if (!d) continue;
+  const participants = pat.elements.filter(e => e.note === undefined);
+  DOCS.push({
+    id: `pattern-${pat.id}`, title: pat.name, group: 'Design patterns', pattern: pat.id,
+    summary: pat.intent,
+    keywords: `pattern ${pat.category} ${participants.map(e => e.name).join(' ')}${pat.id === 'ecs' ? ' ecs game engine spiel bevy unity' : ''}`,
+    sections: [
+      { title: 'Problem', blocks: [{ p: d.problem }] },
+      { title: 'Solution', blocks: [
+        { p: d.solution },
+        { list: participants.map(e => `**${e.name}**${e.kind === 'interface' ? ' «interface»' : e.abstract ? ' {abstract}' : ''} – ${d.roles[e.name] ?? ''}`) },
+      ] },
+      { title: 'Example', blocks: [{ p: d.example }, { p: `**Use it for:** ${pat.use}` }] },
+      { title: 'Advantages and disadvantages', blocks: [{ p: '**Advantages**' }, { list: d.pros }, { p: '**Disadvantages**' }, { list: d.cons }] },
+      ...(d.related?.length ? [{ title: 'Related', blocks: [{ p: d.related.map(relatedLink).join(' · ') }] }] : []),
+    ],
+  });
+}
 
 export const docPage = (id: string): DocPage | undefined => DOCS.find(d => d.id === id);
 export const docForKind = (kind: DiagramKind): DocPage | undefined => DOCS.find(d => d.kind === kind);

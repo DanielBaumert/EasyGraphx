@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
 import './index.css';
 import App from './App.tsx';
+import { registerServiceWorker } from './api/Pwa';
+
+registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

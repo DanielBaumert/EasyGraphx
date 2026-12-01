@@ -868,6 +868,10 @@ select.input option {
     white-space: nowrap;
 }
 .doc-link {
+    /* Links are buttons: keep them flowing like text (left aligned when they wrap). */
+    display: inline;
+    text-align: left;
+    padding: 0;
     color: var(--ui-accent);
     font-weight: 500;
     text-decoration: underline;
@@ -892,3 +896,50 @@ select.input option {
     cursor: pointer;
 }
 .code-toggle:hover { color: var(--ui-text); background: var(--ui-hover); }
+
+/* Code (documentation, code dialog) ------------------------------------------ */
+.uml-root {
+    --code-keyword: #8a2bbd;
+    --code-string: #0a7d3a;
+    --code-number: #b05a00;
+    --code-comment: #6e7781;
+    --code-type: #0b5cad;
+    --code-fn: #7a4b00;
+    --code-meta: #9a3d6b;
+    --code-property: #0b5cad;
+    --code-constant: #b05a00;
+    --code-ln: #a8adb5;
+}
+.uml-root.dark {
+    --code-keyword: #c792ea;
+    --code-string: #a5d6a7;
+    --code-number: #f5b97a;
+    --code-comment: #7f8796;
+    --code-type: #82aaff;
+    --code-fn: #f0d28a;
+    --code-meta: #ff9cac;
+    --code-property: #82aaff;
+    --code-constant: #f5b97a;
+    --code-ln: #565c66;
+}
+.code-view { tab-size: 4; }
+.code-line { display: flex; }
+.code-line > span:last-child { white-space: pre; }
+.code-ln {
+    flex: none;
+    padding-right: 1.25ch;
+    margin-right: 1.25ch;
+    text-align: right;
+    color: var(--code-ln);
+    border-right: 1px solid var(--ui-border);
+    user-select: none;
+}
+.tok-keyword { color: var(--code-keyword); }
+.tok-string { color: var(--code-string); }
+.tok-number { color: var(--code-number); }
+.tok-comment { color: var(--code-comment); font-style: italic; }
+.tok-type { color: var(--code-type); }
+.tok-fn { color: var(--code-fn); }
+.tok-meta { color: var(--code-meta); }
+.tok-property { color: var(--code-property); }
+.tok-constant { color: var(--code-constant); }

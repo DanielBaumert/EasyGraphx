@@ -15,7 +15,13 @@ Built with React, TypeScript, [React Flow](https://reactflow.dev) and Tailwind C
 - **StarUML interchange.** Import and export `.mdj` projects.
 - **Export.** Save diagrams as PNG, SVG or PDF; the PDF can hold one diagram or all of them on A4 pages.
 - **AI assistants.** Claude Desktop, Claude Code or any other MCP client can create, edit, check and generate code from your diagrams, live in the open app.
-- **Co-working.** Edit a project together, live, with the mouse pointers of the others: browsers connect directly over WebRTC (Google STUN, no server, no camera). One invite code and one answer code are exchanged, e.g. in a chat.
+- **Co-working.** Edit a project together, live, with the mouse pointers of the others: browsers connect directly over WebRTC (Google STUN, no server, no camera). One invite code and one answer code are exchanged, e.g. in a chat. Follow another participant's view or present to everybody; an optional TURN server helps in strict networks.
+- **Design patterns.** 37 patterns ready to insert into a class diagram: all 23 GoF patterns, architecture (Layers, MVC, MVVM, Repository, Unit of Work, Dependency Injection, Event Bus, Service Locator), Null Object, Specification and game programming (Entity Component System, Game Loop, Double Buffer, Object Pool). Each is explained in the documentation with problem, solution, roles, pros and cons and tested code in Java, Python and TypeScript.
+- **Design principles.** Documentation on SOLID, coupling and cohesion, composition over inheritance, DRY/KISS/YAGNI, GRASP, code smells and anti-patterns, and the way from analysis (OOA) to design (OOD); OOD class diagrams are checked for god classes, deep inheritance and mutual dependencies.
+- **Find and rename.** Ctrl+F searches all diagrams; a class can be renamed everywhere, including its uses as a type.
+- **Version history.** Named and automatic versions in the browser, a visual comparison with the current state, and restore.
+- **Checks across diagrams.** Messages must be operations of the receiver's class, objects instances of existing classes, links instances of associations.
+- **Installable app.** EasyGraphx can be installed as an app (PWA) and works offline.
 - **Built-in documentation.** Press **F1** (or **?** in the toolbar) for a guide to the open diagram type: purpose, notation, elements, a walkthrough and common mistakes. It also covers code generation, pseudo code, ER → SQL and MCP.
 
 ## Screenshots
@@ -87,6 +93,7 @@ Each diagram type has its own palette and its own set of relationship kinds. Onl
 | `Esc` | Clear the selection |
 | `Alt` + drag | Add a second relationship of the same kind |
 | `F1` | Open the documentation for the open diagram type |
+| `Ctrl+F` | Find in all diagrams, rename a class everywhere |
 
 ## AI assistants (MCP)
 

@@ -37,7 +37,11 @@ export type CollabState = {
   error?: string;
 };
 
+export type View = { page: string; x: number; y: number; zoom: number };
+
 type Options = {
+  /** Following someone: show what they see. */
+  onFollowView?: (view: View) => void;
   /** The project with the live content of the open diagram, serialized. */
   getProject: () => Project;
   /** Applies a project; `changed` lists the diagrams that came from others. */
@@ -66,8 +70,15 @@ export function useCollab(opts: Options) {
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const cursors = useMemo(createCursorStore, []);
-  /** Which diagram each participant has open (from their cursor messages). */
+  /** Which diagram each participant has open (from their cursor and view messages). */
   const pages = useRef(new Map<string, string>());
+  /** The last view of every participant, and whom this user follows / who presents. */
+  const views = useRef(new Map<string, View>());
+  const [following, setFollowing] = useState<string>();
+  const followingRef = useRef<string>(undefined);
+  followingRef.current = following;
+  const [presenter, setPresenter] = useState<string>();
+  const [presenting, setPresenting] = useState(false);
 
   useEffect(() => { localStorage.setItem(NAME_KEY, self.name); localStorage.setItem(COLOR_KEY, self.color); }, [self]);
 
@@ -124,7 +135,30 @@ export function useCollab(opts: Options) {
         cursors.set(who.id, { who, page: String(msg.page), x: msg.x, y: msg.y, at: Date.now() });
         return;
       }
+      case 'view': {
+        if (typeof msg.x !== 'number' || typeof msg.y !== 'number' || typeof msg.zoom !== 'number' || !Number.isFinite(msg.zoom)) return;
+        const v: View = { page: String(msg.page), x: msg.x, y: msg.y, zoom: Math.max(0.1, Math.min(2, msg.zoom)) };
+        views.current.set(msg.from, v);
+        pages.current.set(msg.from, v.page);
+        if (followingRef.current === msg.from) latest.current.onFollowView?.(v);
+        return;
+      }
+      case 'present':
+        if (msg.from === s.self.id) return;
+        if (msg.on) {
+          setPresenter(msg.from);
+          setFollowing(msg.from);
+          const v = views.current.get(msg.from);
+          if (v) latest.current.onFollowView?.(v);
+        } else {
+          setPresenter(p => (p === msg.from ? undefined : p));
+          setFollowing(f => (f === msg.from ? undefined : f));
+        }
+        return;
       case 'bye':
+        if (followingRef.current === msg.from) setFollowing(undefined);
+        setPresenter(p => (p === msg.from ? undefined : p));
+        views.current.delete(msg.from);
         cursors.remove(msg.from);
         pages.current.delete(msg.from);
         if (s.role === 'guest' && s.connected.length === 0) setNotice('The host ended the session. Your copy of the project stays here.');
@@ -167,6 +201,9 @@ export function useCollab(opts: Options) {
     session.current = undefined;
     baseline.current = undefined;
     cursors.clear();
+    setFollowing(undefined);
+    setPresenter(undefined);
+    setPresenting(false);
     setRoster([]);
     setNotice(undefined);
     setError(undefined);
@@ -179,6 +216,38 @@ export function useCollab(opts: Options) {
     const bye = () => session.current?.close();
     window.addEventListener('pagehide', bye);
     return () => window.removeEventListener('pagehide', bye);
+  }, []);
+
+  const lastView = useRef({ at: 0, key: '' });
+  const viewTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Tells the others what this user sees (throttled; the last call is always sent). */
+  const sendView = useCallback((view: View) => {
+    const s = session.current;
+    if (!s || !s.connected.length) return;
+    const send = () => {
+      const key = `${view.page}|${Math.round(view.x)}|${Math.round(view.y)}|${view.zoom.toFixed(3)}`;
+      if (key === lastView.current.key) return;
+      lastView.current = { at: performance.now(), key };
+      s.broadcast({ t: 'view', from: s.self.id, page: view.page, x: Math.round(view.x), y: Math.round(view.y), zoom: view.zoom });
+    };
+    clearTimeout(viewTimer.current);
+    if (performance.now() - lastView.current.at > 100) send();
+    else viewTimer.current = setTimeout(send, 110);
+  }, []);
+
+  const follow = useCallback((id: string | undefined) => {
+    setFollowing(id);
+    const v = id ? views.current.get(id) : undefined;
+    if (v) latest.current.onFollowView?.(v);
+  }, []);
+  /** Present: everybody else follows this user's view. */
+  const present = useCallback((on: boolean) => {
+    const s = session.current;
+    setPresenting(on);
+    if (on) setFollowing(undefined);
+    // Re-send the view so that followers jump there at once.
+    lastView.current = { at: 0, key: '' };
+    s?.broadcast({ t: 'present', from: s.self.id, on });
   }, []);
 
   const lastCursor = useRef(0);
@@ -225,6 +294,12 @@ export function useCollab(opts: Options) {
       try { return await cur.answerInvite(inviteCode); } catch (e) { setError(e instanceof Error ? e.message : String(e)); return undefined; }
     },
     leave,
+    sendView,
+    following,
+    presenter,
+    presenting,
+    follow,
+    present,
   };
 }
 

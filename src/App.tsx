@@ -21,6 +21,12 @@ import { NewDiagramMenu } from './components/DiagramSidebar';
 import { BehaviourContext, ClassLevelContext, DiagramKindContext, StructogramSelection, type BehaviourLink } from './components/reactflow/DiagramContext';
 import CodeDialog from './components/CodeDialog';
 import DocsDialog from './components/DocsDialog';
+import PatternDialog from './components/PatternDialog';
+import SearchDialog from './components/SearchDialog';
+import HistoryDialog from './components/HistoryDialog';
+import CompareBanner from './components/CompareBanner';
+import { compareProjects, contentKey, loadVersion, saveVersion, type VersionMeta } from './api/Versions';
+import { COL_W, PATTERNS, ROW_H, instantiatePattern, type Pattern } from './api/Patterns';
 import CollabPanel from './components/collab/CollabPanel';
 import RemoteCursors from './components/collab/RemoteCursors';
 import { useCollab } from './components/collab/useCollab';
@@ -39,6 +45,7 @@ import {
 } from './api/Uml';
 import { autoLayout, packageDescendants } from './api/Layout';
 import { validateDiagram, type Issue } from './api/Validation';
+import { crossDiagramIssues } from './api/CrossCheck';
 import { exportPng, exportSvg, rasterize } from './api/Export';
 import { exportStarUml, parseDiagramFile } from './api/StarUml';
 import { MCP_DEFAULT_PORT, McpLink, type McpStatus } from './api/McpLink';
@@ -251,6 +258,18 @@ export default function App() {
     insertDiagram(createPage(nextDiagramName(pages, base), structuredClone(exampleDiagram(kind)), kind));
   }, [insertDiagram, pages]);
   const [examplePicker, setExamplePicker] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [patternOpen, setPatternOpen] = useState<false | { x: number; y: number } | true>(false);
+  /** Inserts a design pattern at `at` (diagram coordinates) or, with `true`, centred in the view. */
+  const insertPattern = useCallback((pattern: Pattern, at: { x: number; y: number } | true) => {
+    const w = (Math.max(...pattern.elements.map(e => e.col)) + 1) * COL_W, h = (Math.max(...pattern.elements.map(e => e.row)) + 1) * ROW_H;
+    const canvas = canvasRef.current?.getBoundingClientRect();
+    const center = screenToFlowPosition({ x: canvas ? canvas.left + canvas.width / 2 : window.innerWidth / 2, y: canvas ? canvas.top + canvas.height / 2 : window.innerHeight / 2 });
+    const origin = at === true ? { x: center.x - w / 2 + 40, y: center.y - h / 2 + 40 } : at;
+    const { nodes: add, edges: addEdges } = instantiatePattern(pattern, { x: Math.round(origin.x / 20) * 20, y: Math.round(origin.y / 20) * 20 });
+    setNodes(ns => [...ns.map(n => (n.selected ? { ...n, selected: false } : n)), ...add.map(n => ({ ...n, selected: true }))]);
+    setEdges(es => [...es.map(e => (e.selected ? { ...e, selected: false } : e)), ...addEdges]);
+  }, [screenToFlowPosition, setNodes, setEdges]);
   /** Open documentation page (a page id, '' for the last one read). */
   const [docsPage, setDocsPage] = useState<string>();
   // Selected block of a structogram (canvas and outline editor share it).
@@ -290,11 +309,38 @@ export default function App() {
     else setConfirmState({ message: `Delete the diagram “${page.name}” with ${count} element${count === 1 ? '' : 's'}?`, action: 'Delete', run });
   }, [pages, activeId, nodes.length, openPage, history]);
 
-  const replaceProject = useCallback((p: Project) => {
+  /** Content of the last automatic version, to skip versions without changes. */
+  const lastVersionKey = useRef<string>(undefined);
+  /** Saves the current state as an automatic version (if it has content that is not saved yet). */
+  const backupVersion = useCallback(async (name: string) => {
+    const cur = currentProject();
+    const key = contentKey(cur);
+    if (key === lastVersionKey.current || cur.diagrams.every(d => (d.id === activeId ? nodes.length : d.nodes.length) === 0)) return;
+    lastVersionKey.current = key;
+    await saveVersion(cur, name, true);
+  }, [currentProject, activeId, nodes.length]);
+  useEffect(() => {
+    if (lastVersionKey.current === undefined) lastVersionKey.current = contentKey(currentProject());
+  }, [currentProject]);
+  const backupRef = useRef(backupVersion);
+  backupRef.current = backupVersion;
+  useEffect(() => {
+    const t = setInterval(() => void backupRef.current('Autosave'), 10 * 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  /** Replaces the whole project; the current state is kept as a version first (unless `backup` is false). */
+  const replaceProject = useCallback((p: Project, backup: string | false = 'Before replacing the project') => {
+    if (backup) void backupVersion(backup);
     history.reset();
     setPages(p.diagrams);
     openPage(p.diagrams.find(d => d.id === p.activeId) ?? p.diagrams[0]);
-  }, [history, openPage]);
+  }, [history, openPage, backupVersion]);
+
+  // ---------------------------------------------------------------- version history
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [comparing, setComparing] = useState<{ version: VersionMeta; project: Project }>();
+  const comparison = useMemo(() => (comparing ? compareProjects(comparing.project, currentProject()) : []), [comparing, currentProject]);
 
   // ---------------------------------------------------------------- MCP live connection
   const [mcpPort, setMcpPort] = useState(() => {
@@ -358,8 +404,36 @@ export default function App() {
     // Normalized like a loaded file, so that both sides compare the same form of every element.
     getProject: () => parseProject(JSON.stringify(serializeProject(currentProject()))),
     applyRemote: (project, changed) => applyRemoteProject({ project, changed }),
-    replaceProject,
+    // Joining replaces the project; it is kept as a version first.
+    replaceProject: p => replaceProject(p, 'Before joining a co-work session'),
+    // Following someone: show their diagram and view.
+    onFollowView: v => {
+      if (v.page !== activeId) {
+        if (!pages.some(p => p.id === v.page)) return;
+        switchDiagram(v.page);
+        setTimeout(() => setCenter(v.x, v.y, { zoom: v.zoom, duration: 0 }), 80);
+      } else setCenter(v.x, v.y, { zoom: v.zoom, duration: 150 });
+    },
   });
+  /** Centre of the visible canvas in diagram coordinates, and the zoom. */
+  const viewOf = useCallback(() => {
+    const r = canvasRef.current?.getBoundingClientRect();
+    const c = screenToFlowPosition({ x: r ? r.left + r.width / 2 : window.innerWidth / 2, y: r ? r.top + r.height / 2 : window.innerHeight / 2 });
+    return { page: activeId, x: c.x, y: c.y, zoom: getViewport().zoom };
+  }, [activeId, screenToFlowPosition, getViewport]);
+  const collabLive = collab.state.live;
+  const collabPresenting = collab.presenting;
+  const collabSendView = collab.sendView;
+  // Somebody new joins while this user presents: they follow, too.
+  const collabPresent = collab.present;
+  const participantCount = collab.state.participants.length;
+  useEffect(() => { if (collabPresenting) collabPresent(true); }, [participantCount, collabPresenting, collabPresent]);
+  // A new diagram, presenting or a new participant: tell the others what is visible now.
+  useEffect(() => {
+    if (!collabLive) return;
+    const t = setTimeout(() => collabSendView(viewOf()), 150);
+    return () => clearTimeout(t);
+  }, [collabLive, collabPresenting, collabSendView, viewOf, collab.state.participants.length]);
   const collabRole = collab.state.role;
   const collabSync = collab.sync;
   useEffect(() => {
@@ -717,7 +791,11 @@ export default function App() {
     insertDiagram(createPage(nextDiagramName(pages, `${activePage.name} (structogram)`), { nodes: ns, edges: [] }, 'structogram'));
   }, [insertDiagram, pages, activePage.name]);
 
-  const issues = useMemo(() => validateDiagram(nodes, edges, diagramKind, classLevel), [nodes, edges, diagramKind, classLevel]);
+  const issues = useMemo(() => {
+    const live = pages.map(p => (p.id === activeId ? { ...p, nodes, edges } : p));
+    const page = live.find(p => p.id === activeId);
+    return [...validateDiagram(nodes, edges, diagramKind, classLevel), ...(page ? crossDiagramIssues(page, live) : [])];
+  }, [nodes, edges, diagramKind, classLevel, pages, activeId]);
 
   const focusIssue = useCallback((issue: Issue) => {
     if (issue.nodeId) {
@@ -734,6 +812,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       // F1 opens the documentation of the open diagram type, also while typing.
       if (e.key === 'F1') { e.preventDefault(); setDocsPage(diagramKind); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.shiftKey) { e.preventDefault(); setSearchOpen(true); return; }
       if (isTyping(e.target)) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -812,6 +891,9 @@ export default function App() {
         issues={issues}
         onIssueClick={focusIssue}
         onHelp={() => setDocsPage(diagramKind)}
+        onPattern={diagramKind === 'class' ? () => setPatternOpen(true) : undefined}
+        onSearch={() => setSearchOpen(true)}
+        onHistory={() => setHistoryOpen(true)}
         collab={<CollabPanel collab={collab} diagramName={id => pages.find(p => p.id === id)?.name} onGoTo={switchDiagram} />}
         mcp={{ enabled: mcpEnabled, status: mcpStatus, port: mcpPort, activity: mcpActivity, setEnabled: setMcpEnabled, setPort: setMcpPort }}
       />
@@ -846,6 +928,9 @@ export default function App() {
             onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
             onPaneClick={() => setMenu(undefined)}
+            onMove={collab.state.live ? () => collab.sendView(viewOf()) : undefined}
+            // Panning or zooming oneself ends following someone (programmatic moves have no event).
+            onMoveStart={e => { if (e && collab.following) collab.follow(undefined); }}
             onPaneContextMenu={e => openMenu(e)}
             onNodeContextMenu={(e, n) => { select({ nodeId: n.id }); openMenu(e, n.id); }}
             nodeTypes={nodeTypes}
@@ -869,6 +954,28 @@ export default function App() {
           </ReactFlow>
           </StructogramSelection.Provider>
           </DiagramKindContext.Provider>
+
+          {collab.following && (() => {
+            const who = collab.state.participants.find(p => p.id === collab.following);
+            return (
+              <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 flex-row items-center gap-2 rounded-full py-1 pl-3 pr-1 text-[12.5px] font-medium text-white shadow-lg"
+                style={{ background: who?.color ?? 'var(--ui-accent)' }} role="status">
+                {collab.presenter === collab.following ? `${who?.name ?? 'Someone'} is presenting` : `Following ${who?.name ?? 'someone'}`}
+                <button type="button" className="rounded-full bg-black/25 px-2 py-0.5 text-[12px] hover:bg-black/40" onClick={() => collab.follow(undefined)}>Stop</button>
+              </div>
+            );
+          })()}
+          {collab.presenting && (
+            <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 flex-row items-center gap-2 rounded-full py-1 pl-3 pr-1 text-[12.5px] font-medium text-white shadow-lg"
+              style={{ background: collab.state.self.color }} role="status">
+              You are presenting – the others see your view
+              <button type="button" className="rounded-full bg-black/25 px-2 py-0.5 text-[12px] hover:bg-black/40" onClick={() => collab.present(false)}>Stop</button>
+            </div>
+          )}
+          {comparing && (
+            <CompareBanner version={comparing.version} changes={comparison} activeId={activeId}
+              onGo={switchDiagram} onStop={() => setComparing(undefined)} />
+          )}
 
           {nodes.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
@@ -997,6 +1104,9 @@ export default function App() {
                     <span className="text-[var(--ui-muted)]"><PaletteIcon item={item} /></span>{paletteLabel(item)}
                   </button>
                 ))}
+                {diagramKind === 'class' && (
+                  <button type="button" className="menu-item" onClick={() => { setPatternOpen(menu.flow); setMenu(undefined); }}>Insert design pattern…</button>
+                )}
                 <div className="menu-sep" />
                 <button type="button" className="menu-item" onClick={() => { setMenu(undefined); runExport('png'); }}>Export PNG</button>
                 <button type="button" className="menu-item" onClick={() => { setMenu(undefined); saveJson(); }}>
@@ -1008,8 +1118,54 @@ export default function App() {
         </>
       )}
 
+      {historyOpen && (
+        <HistoryDialog onClose={() => setHistoryOpen(false)}
+          onSave={async name => { const v = await saveVersion(currentProject(), name); if (v) lastVersionKey.current = contentKey(currentProject()); return !!v; }}
+          onCompare={async v => {
+            try { setComparing({ version: v, project: await loadVersion(v.id) }); setHistoryOpen(false); } catch (e) { setToast(e instanceof Error ? e.message : String(e)); }
+          }}
+          onRestore={v => setConfirmState({
+            message: `Restore “${v.name}”? The current state is saved as a version first, so you can go back.`, action: 'Restore',
+            run: async () => {
+              try {
+                const p = await loadVersion(v.id);
+                await saveVersion(currentProject(), `Before restoring “${v.name}”`, true);
+                setComparing(undefined);
+                replaceProject(p, false);
+                setHistoryOpen(false);
+              } catch (e) { setToast(e instanceof Error ? e.message : String(e)); }
+            },
+          })} />
+      )}
+
+      {searchOpen && (
+        <SearchDialog project={currentProject} onClose={() => setSearchOpen(false)}
+          onApply={(project, changed) => applyRemoteProject({ project, changed })}
+          onGo={hit => {
+            setSearchOpen(false);
+            if (hit.page.id !== activeId) switchDiagram(hit.page.id);
+            const byId = new Map(hit.page.nodes.map(n => [n.id, n]));
+            const at = (id?: string) => { const n = id ? byId.get(id) : undefined; return n ? { x: n.position.x + (n.measured?.width ?? n.width ?? 160) / 2, y: n.position.y + (n.measured?.height ?? n.height ?? 80) / 2 } : undefined; };
+            const edge = hit.edgeId ? hit.page.edges.find(e => e.id === hit.edgeId) : undefined;
+            const a = at(hit.nodeId ?? edge?.source), b = edge ? at(edge.target) : undefined;
+            // After the diagram switch has been applied.
+            setTimeout(() => {
+              select({ nodeId: hit.nodeId, edgeId: hit.edgeId });
+              if (a) setCenter(b ? (a.x + b.x) / 2 : a.x, b ? (a.y + b.y) / 2 : a.y, { zoom: Math.max(getViewport().zoom, 0.9), duration: 300 });
+            }, 80);
+          }} />
+      )}
+
+      {patternOpen && (
+        <PatternDialog canInsert={classLevel !== 'ooa'} onClose={() => setPatternOpen(false)}
+          onDocs={id => { setPatternOpen(false); setDocsPage(`pattern-${id}`); }}
+          onInsert={pattern => { insertPattern(pattern, patternOpen); setPatternOpen(false); }} />
+      )}
+
       {docsPage !== undefined && (
         <DocsDialog initialId={docsPage} onClose={() => setDocsPage(undefined)}
+          canInsertPattern={diagramKind === 'class' && classLevel !== 'ooa'}
+          onInsertPattern={id => { const pt = PATTERNS.find(x => x.id === id); if (pt) { insertPattern(pt, true); setDocsPage(undefined); } }}
           onOpenExample={kind => { setDocsPage(undefined); addExampleDiagram(kind); }}
           onNewDiagram={kind => { setDocsPage(undefined); addDiagram(kind); }} />
       )}
