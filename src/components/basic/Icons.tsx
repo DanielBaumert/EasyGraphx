@@ -38,6 +38,7 @@ export const FileIcon = (p: P) => <Icon {...p}><path d="M9 1.75H4.5a1 1 0 0 0-1 
 export const ConnectIcon = (p: P) => <Icon {...p}><circle cx="3.5" cy="12.5" r="1.75" /><circle cx="12.5" cy="3.5" r="1.75" /><path d="m4.75 11.25 6.5-6.5" /></Icon>;
 export const CodeIcon = (p: P) => <Icon {...p}><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" /></Icon>;
 export const HelpIcon = (p: P) => <Icon {...p}><circle cx="8" cy="8" r="6.25" /><path d="M6.2 6.2a1.9 1.9 0 0 1 3.7.5c0 1.3-1.9 1.6-1.9 2.8" /><path d="M8 11.6v.05" strokeWidth={2} /></Icon>;
+export const UsersIcon = (p: P) => <Icon {...p}><circle cx="6" cy="5.5" r="2.25" /><path d="M2 13.5c0-2.2 1.8-3.75 4-3.75s4 1.55 4 3.75" /><circle cx="11.25" cy="6" r="1.75" /><path d="M11 9.75c1.8 0 3 1.3 3 3.25" /></Icon>;
 export const PlugIcon = (p: P) => <Icon {...p}><path d="M6 1.5v3M10 1.5v3" /><path d="M4 4.5h8v2.5a4 4 0 0 1-8 0Z" /><path d="M8 11v3.5" /></Icon>;
 
 /* UML element glyphs for the insert bar ------------------------------------ */

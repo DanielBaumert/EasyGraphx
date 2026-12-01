@@ -42,6 +42,8 @@ type ToolbarProps = {
   issues: Issue[];
   onIssueClick: (issue: Issue) => void;
   mcp: McpState;
+  /** Co-work panel (WebRTC). */
+  collab?: ReactNode;
   /** Opens the documentation. */
   onHelp: () => void;
 };
@@ -251,6 +253,7 @@ export default function Toolbar(p: ToolbarProps) {
       <button type="button" className="btn btn-ghost" onClick={p.onFit} title="Fit diagram to screen">
         <FitIcon /><span className="hidden xl:inline">Fit</span>
       </button>
+      {p.collab}
       <McpPanel mcp={p.mcp} />
       <button type="button" className="icon-btn !h-[30px] !w-[30px]" onClick={p.onHelp} title="Documentation (F1)" aria-label="Documentation"><HelpIcon /></button>
       <Divider />

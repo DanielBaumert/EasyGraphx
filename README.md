@@ -15,6 +15,7 @@ Built with React, TypeScript, [React Flow](https://reactflow.dev) and Tailwind C
 - **StarUML interchange.** Import and export `.mdj` projects.
 - **Export.** Save diagrams as PNG, SVG or PDF; the PDF can hold one diagram or all of them on A4 pages.
 - **AI assistants.** Claude Desktop, Claude Code or any other MCP client can create, edit, check and generate code from your diagrams, live in the open app.
+- **Co-working.** Edit a project together, live, with the mouse pointers of the others: browsers connect directly over WebRTC (Google STUN, no server, no camera). One invite code and one answer code are exchanged, e.g. in a chat.
 - **Built-in documentation.** Press **F1** (or **?** in the toolbar) for a guide to the open diagram type: purpose, notation, elements, a walkthrough and common mistakes. It also covers code generation, pseudo code, ER → SQL and MCP.
 
 ## Screenshots

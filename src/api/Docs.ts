@@ -663,6 +663,35 @@ export const DOCS: DocPage[] = [
     ],
   },
   {
+    id: 'cowork', title: 'Co-working', group: 'Features',
+    summary: 'Edit a project together with others, live – directly from browser to browser.',
+    keywords: 'collaboration together share webrtc stun live cursor team zusammenarbeiten',
+    sections: [
+      { title: 'How it works', blocks: [
+        { p: 'One person **hosts** the session; the others join. The browsers connect directly (WebRTC data channel – no camera, no microphone, no account). Everybody sees the changes of the others at once and their mouse pointers with name and color.' },
+        { p: 'Changes travel per element: two people can edit different classes of the same diagram at the same time without overwriting each other.' },
+      ] },
+      { title: 'Starting a session', blocks: [
+        { steps: [
+          'Host: click **Co-work** in the toolbar, enter your name and click **Invite someone**. Send the invite code to your guest (e.g. in a chat).',
+          'Guest: click **Co-work → Join a session**, paste the invite code and click **Join**. Send the answer code back to the host.',
+          'Host: paste the answer code and click **Connect**. The guest now sees the host\'s project.',
+          'For more people: the host clicks **Invite another person** – one invite per guest.',
+        ] },
+        { warn: 'Joining replaces the project open in the guest\'s browser with the host\'s. Save it first (Ctrl+S) if you need it.' },
+        { tip: 'The participant list shows which diagram everybody has open – click it to go there.' },
+      ] },
+      { title: 'Good to know', blocks: [
+        { list: [
+          'Google\'s STUN servers help the browsers find each other and see your IP address; the diagrams themselves go directly between the browsers, encrypted (DTLS).',
+          'Very strict networks (some company or mobile networks) block direct connections; the panel then reports that the connection failed.',
+          'The host relays everything: when the host leaves, the session ends. Every guest keeps a copy of the project.',
+          'Undo (Ctrl+Z) works on the diagram as you see it, including changes of the others.',
+        ] },
+      ] },
+    ],
+  },
+  {
     id: 'mcp', title: 'AI assistants (MCP)', group: 'Features',
     summary: 'Let Claude or another AI assistant create and edit your diagrams.',
     keywords: 'ai ki claude mcp model context protocol assistant live',

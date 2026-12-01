@@ -21,6 +21,9 @@ import { NewDiagramMenu } from './components/DiagramSidebar';
 import { BehaviourContext, ClassLevelContext, DiagramKindContext, StructogramSelection, type BehaviourLink } from './components/reactflow/DiagramContext';
 import CodeDialog from './components/CodeDialog';
 import DocsDialog from './components/DocsDialog';
+import CollabPanel from './components/collab/CollabPanel';
+import RemoteCursors from './components/collab/RemoteCursors';
+import { useCollab } from './components/collab/useCollab';
 import { codeMode, listBehaviours } from './api/CodeGen';
 import { buildPdf, type PdfPage } from './api/Pdf';
 import { SEQUENCE_LAYOUT, allowedRelationshipKinds, diagramMeta, diagramTools, paletteKey, paletteLabel, type DiagramKind, type PaletteItem } from './api/Diagrams';
@@ -349,6 +352,21 @@ export default function App() {
     mcpLink.start(mcpPort);
     return () => mcpLink.stop();
   }, [mcpLink, mcpEnabled, mcpPort]);
+
+  // ---------------------------------------------------------------- co-working (WebRTC)
+  const collab = useCollab({
+    // Normalized like a loaded file, so that both sides compare the same form of every element.
+    getProject: () => parseProject(JSON.stringify(serializeProject(currentProject()))),
+    applyRemote: (project, changed) => applyRemoteProject({ project, changed }),
+    replaceProject,
+  });
+  const collabRole = collab.state.role;
+  const collabSync = collab.sync;
+  useEffect(() => {
+    if (!collabRole) return;
+    const t = setTimeout(collabSync, 120);
+    return () => clearTimeout(t);
+  }, [collabRole, collabSync, currentProject]);
 
   // ---------------------------------------------------------------- selection
   const selectedNodes = nodes.filter(n => n.selected);
@@ -794,6 +812,7 @@ export default function App() {
         issues={issues}
         onIssueClick={focusIssue}
         onHelp={() => setDocsPage(diagramKind)}
+        collab={<CollabPanel collab={collab} diagramName={id => pages.find(p => p.id === id)?.name} onGoTo={switchDiagram} />}
         mcp={{ enabled: mcpEnabled, status: mcpStatus, port: mcpPort, activity: mcpActivity, setEnabled: setMcpEnabled, setPort: setMcpPort }}
       />
 
@@ -811,7 +830,8 @@ export default function App() {
           onRename={renameDiagram}
           onDuplicate={duplicateDiagram}
           onDelete={deleteDiagram} />
-        <main ref={canvasRef} className="relative min-w-0 grow">
+        <main ref={canvasRef} className="relative min-w-0 grow"
+          onMouseMove={collab.state.live ? e => { const f = screenToFlowPosition({ x: e.clientX, y: e.clientY }); collab.sendCursor(activeId, f.x, f.y); } : undefined}>
           <DiagramKindContext.Provider value={diagramKind}>
           <StructogramSelection.Provider value={nsContext}>
           <ReactFlow<UMLFlowNode, UMLFlowEdge>
@@ -843,6 +863,7 @@ export default function App() {
             minZoom={0.1}
           >
             <Background gap={20} size={1.2} />
+            <RemoteCursors store={collab.cursors} page={activeId} />
             <Controls position="bottom-left" showInteractive={false} />
             {nodes.length > 0 && <MiniMap position="bottom-left" style={{ marginLeft: 58, width: 168, height: 112 }} pannable zoomable />}
           </ReactFlow>
